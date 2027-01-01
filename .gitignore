@@ -3,3 +3,5 @@
 node_modules/
 bau/
 __pycache__/
+*.p12
+*.pass

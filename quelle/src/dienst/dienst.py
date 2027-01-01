@@ -5,14 +5,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
-import archiv, netz, spiel, staende
-VERSION='1.1'
+import archiv, handy, netz, spiel, staende
+VERSION='1.3'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 DATEN=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 LM=os.environ.get('PILOT_LM','127.0.0.1:1234');WERK=os.environ.get('PILOT_WERKSTATT','127.0.0.1:8130')
 WERKORDNER=Path(os.environ.get('PILOT_WERKORDNER') or next(iter(sorted((Path.home()/'Dokumente').glob('*/Qwen-Werkstatt'))),Path.home()/'Dokumente/Qwen-Werkstatt'))
 KEY=secrets.token_urlsafe(24);ID=re.compile(r'^[a-f0-9]{12}$')
-VORGABE=dict(kontext=32768,modell='',spielmodus=True,nie=[],denken='low',anweisung='',archiv='',archiv_tage=30,suchschluessel='')
+VORGABE=dict(kontext=32768,modell='',spielmodus=True,nie=[],denken='low',anweisung='',archiv='',archiv_tage=30,suchschluessel='',handy=False)
 SPERRE=threading.RLock()
 class Nein(Exception):pass            # Meldung für die Anzeige
 class Halt(Exception):pass            # angehalten
@@ -460,7 +460,7 @@ def takt():
 GESEHEN=time.time()
 def leer():
     """Ist das Fenster zu und nichts mehr zu tun, beendet sich der Dienst. Im Spielmodus bleibt er, damit es danach weitergeht."""
-    if time.time()-GESEHEN>90 and not LAEUFE and not MODUS.aktiv() and not os.environ.get('PILOT_BLEIBT'):beenden()
+    if time.time()-GESEHEN>90 and not LAEUFE and not MODUS.aktiv() and not ZUGANG.dienst and not os.environ.get('PILOT_BLEIBT'):beenden()
 def beenden():
     if PROZESS and PROZESS.poll() is None and not WERKSTAND.get('aktiv'):
         try:os.killpg(PROZESS.pid,signal.SIGTERM)
@@ -612,8 +612,18 @@ def t_datei(b):
     with SPERRE:l=dateien();l[i]=d;schreib(DATEN/'dateien.json',l)
     return d
 def t_werkstatt(b):werk_start()
+ZUGANG=handy.Zugang(DATEN,lies,schreib,Nein)
+def handy_an():ZUGANG.an(handy.handyseite(Seite,ZUGANG,Nein,DATEN,VERSION,CSP,HIER,TUN))
+def t_handy(b):
+    if 'an' in b:
+        if b['an']:handy_an()
+        else:ZUGANG.aus()
+        with SPERRE:e=einst();e['handy']=bool(b['an']);schreib(DATEN/'einstellungen.json',e)
+    if b.get('weg'):ZUGANG.entferne(b['weg'])
+    if b.get('code'):return ZUGANG.neuer_code()
+    return {}
 def t_ende(b):threading.Thread(target=lambda:(time.sleep(.2),beenden()),daemon=True).start()
-TUN=dict(senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,ende=t_ende)
+TUN=dict(senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,handy=t_handy,ende=t_ende)
 def zeige_m(c,m):
     g=geschwister(c,m);return dict({k:v for k,v in m.items() if k not in ('quellen_text',)},fassungen=[x['id'] for x in g])
 def zeige_chat(i):
@@ -635,18 +645,24 @@ class Seite(BaseHTTPRequestHandler):
         for k,v in dict({'X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-site'},**mehr).items():s.send_header(k,v)
         s.end_headers()
         if s.command!='HEAD':s.wfile.write(b)
-    def darf(s):return secrets.compare_digest(s.headers.get('X-Pilot',''),KEY)
+    def darf(s,key):return secrets.compare_digest(s.headers.get('X-Pilot','').encode(),key.encode())
     def do_GET(s):
-        global GESEHEN
-        u=urllib.parse.urlsplit(s.path);q=dict(urllib.parse.parse_qsl(u.query));h=s.headers.get('Host','')
+        u=urllib.parse.urlsplit(s.path);h=s.headers.get('Host','')
         try:
             if u.path.startswith('/vorschau/') and h=='localhost:'+str(PORT):return s.vorschau(u.path)
             if h!=HOST:return s.gib({'fehler':'Falsche Adresse'},403)
             if u.path in ('/','/pilot'):
                 n=secrets.token_urlsafe(12);t=(HIER/('app.html' if u.path=='/' else 'pilot.html')).read_text('utf8').replace('%NONCE%',n).replace('%KEY%',KEY);return s.gib(t,typ='text/html',mehr={'Content-Security-Policy':CSP%n})
             if u.path=='/da':return s.gib({'pilot':VERSION})
+        except Nein as ex:return s.gib({'fehler':str(ex)},400)
+        except (BrokenPipeError,ConnectionResetError):return
+        s.hole_get(KEY)
+    def hole_get(s,key):
+        global GESEHEN
+        u=urllib.parse.urlsplit(s.path);q=dict(urllib.parse.parse_qsl(u.query))
+        try:
             if re.fullmatch(r'/[a-z]+\.(js|css|svg|png)',u.path) and (HIER/u.path[1:]).is_file():return s.gib((HIER/u.path[1:]).read_bytes(),typ=TYP[Path(u.path).suffix])
-            if not s.darf():return s.gib({'fehler':'Seite bitte neu laden'},403)
+            if not s.darf(key):return s.gib({'fehler':'Seite bitte neu laden'},403)
             GESEHEN=time.time()
             if u.path=='/api/stand':return s.gib(stand())
             if u.path=='/api/chats':return s.gib([dict(id=c['id'],titel=c['titel'],zeit=c['zeit'],fest=bool(c.get('fest')),projekt=c.get('projekt',''),laeuft=any(l.c is c for l in LAEUFE.values())) for c in alle()]+[dict(x,id=i,archiv=True) for i,x in sorted(archivliste().items(),key=lambda p:-p[1]['zeit'])])
@@ -661,26 +677,28 @@ class Seite(BaseHTTPRequestHandler):
                 x=next((x for x in staende.aus(weg(chat(q.get('chat','')))) if x['id']==q.get('id')),None)
                 if not x:raise Nein('Diesen Stand gibt es nicht.')
                 return s.gib(dict(code=x['code'],name=x['name']))
-            if u.path=='/api/einstellungen':return s.gib(dict(einst(),suchschluessel=bool(einst()['suchschluessel']),gemerkt=gemerkt(),projekte=projekte(),ordner=str(DATEN),platten=archiv.platten(),archiv_da=bool(archiv.ziel(einst()['archiv'])),archiviert=len(archivliste()),aufgeraeumt=lies(DATEN/'aufgeraeumt.json',{})))
+            if u.path=='/api/einstellungen':return s.gib(dict(einst(),suchschluessel=bool(einst()['suchschluessel']),gemerkt=gemerkt(),projekte=projekte(),ordner=str(DATEN),platten=archiv.platten(),archiv_da=bool(archiv.ziel(einst()['archiv'])),archiviert=len(archivliste()),aufgeraeumt=lies(DATEN/'aufgeraeumt.json',{}),handys=[dict(id=g['id'],name=g['name'],zeit=g['zeit']) for g in ZUGANG.geraete()],handy_laeuft=bool(ZUGANG.dienst)))
             return s.gib({'fehler':'Gibt es nicht'},404)
         except Nein as ex:s.gib({'fehler':str(ex)},400)
         except (BrokenPipeError,ConnectionResetError):pass
         except Exception as ex:protokoll(ex);s.gib({'fehler':'Unerwarteter Fehler: '+str(ex)[:200]},500)
-    def vorschau(s,pfad):
+    def vorschau(s,pfad,eltern='http://'+HOST):
         """Läuft unter localhost statt 127.0.0.1, also getrennt von der App: kein Internet, kein Zugriff auf Chats."""
         t=pfad.split('/')
         x=next((x for x in staende.aus(weg(chat(t[2]))) if x['id']==t[3]),None) if len(t)==4 and ID.match(t[2]) else None
         if not x:return s.gib('Diese Vorschau gibt es nicht mehr.',404,'text/plain')
-        s.gib(staende.fuer_vorschau(x['code']),typ='text/html',mehr={'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; connect-src data: blob:; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-pointer-lock; frame-ancestors http://"+HOST,'Cross-Origin-Resource-Policy':'cross-origin'})
-    def do_POST(s):
+        s.gib(staende.fuer_vorschau(x['code']),typ='text/html',mehr={'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; connect-src data: blob:; form-action 'none'; base-uri 'none'; sandbox allow-scripts allow-pointer-lock; frame-ancestors "+eltern,'Cross-Origin-Resource-Policy':'cross-origin'})
+    def do_POST(s):s.post(KEY,HOST,'http://'+HOST)
+    def post(s,key,host,herkunft,einst_=None):
         try:n=int(s.headers.get('Content-Length','0'))
         except ValueError:n=-1
         if n<0 or n>22_000_000:s.close_connection=True;return s.gib({'fehler':'Zu groß'},413)
         b=s.rfile.read(n)
         try:
-            if s.headers.get('Host')!=HOST or not s.darf() or s.headers.get('Origin') not in (None,'http://'+HOST):return s.gib({'fehler':'Seite bitte neu laden'},403)
+            if s.headers.get('Host')!=host or not s.darf(key) or s.headers.get('Origin') not in (None,herkunft):return s.gib({'fehler':'Seite bitte neu laden'},403)
             u=s.path.removeprefix('/api/');x=json.loads(b or b'{}')
             if u not in TUN or not isinstance(x,dict):return s.gib({'fehler':'Gibt es nicht'},404)
+            if einst_ is not None and u=='einstellung' and not set(x)<=einst_:raise Nein('Das geht nur am PC.')
             s.gib(TUN[u](x) or {})
         except Nein as ex:s.gib({'fehler':str(ex)},400)
         except (BrokenPipeError,ConnectionResetError):pass
@@ -689,5 +707,8 @@ def main():
     if os.geteuid()==0 and not os.environ.get('PILOT_BLEIBT'):sys.exit('Bitte ohne sudo starten.')
     DATEN.mkdir(parents=True,exist_ok=True);os.chmod(DATEN,0o700);ThreadingHTTPServer.allow_reuse_address=True
     d=ThreadingHTTPServer(('127.0.0.1',PORT),Seite);d.daemon_threads=True
+    if einst()['handy']:
+        try:handy_an()
+        except Nein as ex:protokoll(ex)
     threading.Thread(target=takt,daemon=True).start();signal.signal(signal.SIGTERM,lambda *a:threading.Thread(target=beenden,daemon=True).start());d.serve_forever()
 if __name__=='__main__':main()

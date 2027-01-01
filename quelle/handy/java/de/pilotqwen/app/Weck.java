@@ -5,11 +5,14 @@ final class Weck{
  static boolean mac(String m){return m!=null&&m.matches("([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}");}
  static byte[] signal(String m){byte[] b=new byte[102];Arrays.fill(b,0,6,(byte)255);String[] t=m.split(":");for(int i=0;i<16;i++)for(int k=0;k<6;k++)b[6+i*6+k]=(byte)Integer.parseInt(t[k],16);return b;}
  /** An alle im WLAN und zur Sicherheit direkt an die letzte Adresse des PCs. */
- static void funk(String m,String ort,int port){
+ interface Binder{void an(DatagramSocket s)throws IOException;}
+ /** Läuft ein VPN, schluckt es das Signal. Mit wlan geht es zusätzlich direkt über das WLAN hinaus, sofern das VPN das erlaubt. Liefert, ob das ging. */
+ static boolean funk(String m,String ort,int port,Binder wlan){boolean gut=false;
   byte[] b=signal(m);LinkedHashSet<String> z=new LinkedHashSet<String>();z.add("255.255.255.255");
   try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))if(n.isUp()&&!n.isLoopback()&&!n.isPointToPoint())for(InterfaceAddress a:n.getInterfaceAddresses())if(Netz.privat(a.getAddress())&&a.getBroadcast()!=null)z.add(a.getBroadcast().getHostAddress());}catch(SocketException e){}
   if(ort!=null&&ort.matches("(10|172|192)(\\.\\d{1,3}){3}")){z.add(ort);z.add(ort.substring(0,ort.lastIndexOf('.')+1)+"255");}
-  try{DatagramSocket s=new DatagramSocket();try{s.setBroadcast(true);for(int i=0;i<3;i++)for(String h:z)try{s.send(new DatagramPacket(b,b.length,InetAddress.getByName(h),port));}catch(IOException e){}}finally{s.close();}}catch(SocketException e){}
+  for(int w=0;w<(wlan==null?1:2);w++)try{DatagramSocket s=new DatagramSocket();try{s.setBroadcast(true);if(w==1)wlan.an(s);for(int i=0;i<3;i++)for(String h:z)try{s.send(new DatagramPacket(b,b.length,InetAddress.getByName(h),port));if(w==1)gut=true;}catch(IOException e){}}finally{s.close();}}catch(IOException e){}
+  return gut;
  }
  /** Die FRITZ!Box hat zu Hause fast immer die 1 am Ende. */
  static String box(String ort){return ort!=null&&ort.matches("(10|172|192)(\\.\\d{1,3}){3}")?ort.substring(0,ort.lastIndexOf('.')+1)+"1":"192.168.178.1";}

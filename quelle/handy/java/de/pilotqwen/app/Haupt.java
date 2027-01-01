@@ -84,16 +84,20 @@ public final class Haupt extends Activity{
  }
  private static String zu(String t)throws Exception{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(1,tresor());return android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(t.getBytes(StandardCharsets.UTF_8)),2);}
  private static String auf(String t)throws Exception{String[] x=t.split(":");javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(2,tresor(),new javax.crypto.spec.GCMParameterSpec(128,android.util.Base64.decode(x[0],2)));return new String(c.doFinal(android.util.Base64.decode(x[1],2)),StandardCharsets.UTF_8);}
+ private android.net.Network netz(boolean vpn){
+  try{android.net.ConnectivityManager c=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);for(android.net.Network n:c.getAllNetworks()){android.net.NetworkCapabilities k=c.getNetworkCapabilities(n);if(k!=null&&(vpn?k.hasTransport(4):!k.hasTransport(4)&&(k.hasTransport(1)||k.hasTransport(3))))return n;}}catch(RuntimeException e){}return null;
+ }
  private void wecke(){
   final int nr=++lauf;final LinearLayout l=seite("Ich wecke deinen PC","Das dauert meistens unter einer Minute.");final TextView st=text("",15,LIME);st.setGravity(Gravity.CENTER);st.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);l.addView(st,platz(14));
+  final android.net.Network w=netz(false);final boolean zuhause=w!=null&&netz(true)!=null;if(zuhause)st.setText("An deinem Handy ist gerade ein VPN an, zum Beispiel Proton oder WireGuard. Bist du zu Hause, schalte es aus. Sonst kommt das Wecksignal oft nicht beim PC an.");
   new Thread(){public void run(){
    final String m=ablage.getString("mac",""),fp=ablage.getString("fp","");String o=ablage.getString("ort",""),f="";boolean da=false;String name=ablage.getString("fritzname",""),g=ablage.getString("fritzwort","");
    if(!g.isEmpty())try{String p=Weck.fritz(ablage.getString("fritzort",Weck.box(o)),49443,ablage.getString("fritzfp",""),name,auf(g),m);ablage.edit().putString("fritzfp",p).apply();}catch(Netz.Abgelehnt x){f=x.getMessage();}catch(Exception x){f="Die FRITZ!Box ist nicht erreichbar.";}
    long ende=System.currentTimeMillis()+90000;
-   for(int i=0;!da&&nr==lauf&&System.currentTimeMillis()<ende;i++){if(i%4==0)Weck.funk(m,o,9);da=fp.equals(Netz.fingerabdruck(o,Netz.PORT,2500));if(!da)try{Thread.sleep(1500);}catch(InterruptedException x){}}
+   for(int i=0;!da&&nr==lauf&&System.currentTimeMillis()<ende;i++){if(i%4==0)Weck.funk(m,o,9,w==null?null:new Weck.Binder(){public void an(java.net.DatagramSocket s)throws IOException{w.bindSocket(s);}});da=fp.equals(Netz.fingerabdruck(o,Netz.PORT,2500));if(!da)try{Thread.sleep(1500);}catch(InterruptedException x){}}
    if(!da&&nr==lauf){Map<String,String> n=Netz.suche(Netz.nachbarn(o),Netz.PORT,fp);if(!n.isEmpty()){o=n.keySet().iterator().next();ablage.edit().putString("ort",o).apply();da=true;}}
    final boolean D=da;final String F=f,G=g;haupt.post(new Runnable(){public void run(){if(nr!=lauf||isDestroyed())return;if(D){geweckt=true;oeffne();return;}getrennt();
-    Toast.makeText(Haupt.this,!F.isEmpty()?F:G.isEmpty()?"Der PC ist nicht aufgewacht. Unterwegs brauchst du dafür die FRITZ!Box.":"Der PC ist nicht aufgewacht. Schläft er, oder ist er ganz aus?",Toast.LENGTH_LONG).show();}});
+    Toast.makeText(Haupt.this,!F.isEmpty()?F:zuhause&&G.isEmpty()?"Der PC ist nicht aufgewacht. Schalte das VPN am Handy aus und versuch es noch einmal.":G.isEmpty()?"Der PC ist nicht aufgewacht. Unterwegs brauchst du dafür die FRITZ!Box.":"Der PC ist nicht aufgewacht. Schläft er, oder ist er ganz aus?",Toast.LENGTH_LONG).show();}});
   }}.start();
  }
  private void fritzseite(){

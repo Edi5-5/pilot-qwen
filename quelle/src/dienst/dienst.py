@@ -6,7 +6,7 @@ from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
 import archiv, handy, netz, spiel, sprache, staende, tresor
-VERSION=os.environ.get('PILOT_VERSION') or '1.5.0'
+VERSION=os.environ.get('PILOT_VERSION') or '1.5.1'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')

@@ -66,13 +66,13 @@ public final class Haupt extends Activity{
   if(verbindet)return;verbindet=true;final int nr=++lauf;seite("Pilot Qwen","Ich verbinde mich mit deinem PC …");
   new Thread(){public void run(){
    final String fp=ablage.getString("fp","");String o=ablage.getString("ort","");boolean da=false;
-   for(int i=0;i<2&&!da;i++)da=fp.equals(Netz.fingerabdruck(o,Netz.PORT,1800));
-   if(!da){Map<String,String> m=Netz.suche(Netz.nachbarn(),Netz.PORT,fp);if(!m.isEmpty()){o=m.keySet().iterator().next();ablage.edit().putString("ort",o).apply();da=true;}}
+   for(int i=0;i<2&&!da;i++)da=fp.equals(Netz.fingerabdruck(o,Netz.PORT,i==0?1800:4000));
+   if(!da){Map<String,String> m=Netz.suche(Netz.nachbarn(o),Netz.PORT,fp);if(!m.isEmpty()){o=m.keySet().iterator().next();ablage.edit().putString("ort",o).apply();da=true;}}
    final boolean D=da;haupt.post(new Runnable(){public void run(){verbindet=false;if(nr!=lauf||isDestroyed())return;if(D)oeffne();else getrennt();}});
   }}.start();
  }
  private void getrennt(){
-  lauf++;LinearLayout l=seite("Dein PC ist nicht erreichbar","Ist er an und mit Pilot Qwen gestartet? Das Handy muss im WLAN zu Hause sein.");Button n=knopf("Noch einmal",true);l.addView(n,platz(22));n.setOnClickListener(new View.OnClickListener(){public void onClick(View v){verbinde();}});
+  lauf++;LinearLayout l=seite("Dein PC ist nicht erreichbar","Ist er an und mit Pilot Qwen gestartet? Zu Hause muss das WLAN an sein, unterwegs die VPN-Verbindung nach Hause (WireGuard).");Button n=knopf("Noch einmal",true);l.addView(n,platz(22));n.setOnClickListener(new View.OnClickListener(){public void onClick(View v){verbinde();}});
   Button k=knopf("Neu koppeln",false);l.addView(k,platz(10));k.setOnClickListener(new View.OnClickListener(){public void onClick(View v){koppelseite("");}});
  }
  private void pruefeVerbindung(){

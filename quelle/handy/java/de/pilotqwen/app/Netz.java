@@ -28,6 +28,8 @@ final class Netz{
   try{for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){if(!n.isUp()||n.isLoopback()||n.isPointToPoint())continue;for(InterfaceAddress a:n.getInterfaceAddresses())if(privat(a.getAddress())){byte[] b=a.getAddress().getAddress();String v=(b[0]&255)+"."+(b[1]&255)+"."+(b[2]&255)+".";for(int i=1;i<255;i++)if(i!=(b[3]&255))l.add(v+i);}}}catch(SocketException e){}
   return new ArrayList<String>(l);
  }
+ /** Alle Nachbarn im eigenen WLAN und dazu das Netz, in dem der PC zuletzt war. So klappt es auch über ein VPN nach Hause, wenn der PC eine neue Adresse hat. */
+ static List<String> nachbarn(String ort){LinkedHashSet<String> l=new LinkedHashSet<String>(nachbarn());if(ort!=null&&ort.matches("(10|172|192)(\\.\\d{1,3}){3}")){String v=ort.substring(0,ort.lastIndexOf('.')+1);for(int i=1;i<255;i++)l.add(v+i);}return new ArrayList<String>(l);}
  /** Sucht PCs mit Pilot Qwen: Adresse -> Fingerabdruck. Mit soll wird nur der gekoppelte PC gefunden. */
  static Map<String,String> suche(List<String> orte,final int port,final String soll){
   final Map<String,String> da=new ConcurrentHashMap<String,String>();ExecutorService e=Executors.newFixedThreadPool(48);

@@ -5,6 +5,8 @@ S=dict(geladen=0,anfragen=[],werk=[],weg=False)
 def antwort(ms,mt):
     f=ms[-1]['content'];f=f if isinstance(f,str) else f[0]['text']
     if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
+    if 'Prüfe deine Antwort streng' in f:S['pruef']=S.get('pruef',0)+1;return ('FERTIG' if S['pruef']%3==0 else 'Der Titel fehlt, langsam.'),'stop'
+    if 'Diese Mängel hast du' in f:return ms[-2]['content']+'\nVerbessert.','stop'
     if 'Titel aus' in f:return 'Flugspiel bauen','stop'
     if 'unterbrochen' in f:return 'Zeile 40\nZeile 41\nZeile 42 Ende.','stop'
     if 'lang' in f:return '\n'.join('Zeile '+str(i) for i in range(41)),'length'

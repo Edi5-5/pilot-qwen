@@ -5,7 +5,7 @@ import java.io.*;import java.net.HttpURLConnection;import java.net.URL;import ja
 @SuppressLint("SetJavaScriptEnabled")
 public final class Haupt extends Activity{
  static final String UPDATE="https://raw.githubusercontent.com/Edi5-5/pilot-qwen/main/handy/";static final int TIEF=0xff102e28,LIME=0xffc9ef81,HELL=0xfff6fbf4,LEISE=0xffa9c1b5;
- private SharedPreferences ablage;private LinearLayout wurzel,leiste;private FrameLayout raum;private WebView web;private ValueCallback<Uri[]> dateien;private PermissionRequest mikro;private String zuSpeichern;private final Handler haupt=new Handler(Looper.getMainLooper());
+ private SharedPreferences ablage;private LinearLayout wurzel,leiste;private FrameLayout raum;private WebView web;private ValueCallback<Uri[]> dateien;private PermissionRequest mikro;private byte[] zuSpeichern;private final Handler haupt=new Handler(Looper.getMainLooper());
  private boolean offen,verbindet,vorn;private File paket;private int lauf;private BroadcastReceiver melder;
 
  @Override protected void onCreate(Bundle b){
@@ -101,15 +101,17 @@ public final class Haupt extends Activity{
   CookieManager k=CookieManager.getInstance();k.setAcceptCookie(true);k.setAcceptThirdPartyCookies(w,false);
   k.setCookie(basis(),"pilot="+ablage.getString("schluessel","")+"; Path=/; Secure; HttpOnly; SameSite=Strict",new ValueCallback<Boolean>(){public void onReceiveValue(Boolean x){if(w==web)w.loadUrl(basis()+"/");}});
  }
- /** Das Einzige, was die Seite vom Handy will: eine Textdatei ablegen. Wohin, entscheidet immer der Mensch im Dialog. */
- final class Bruecke{@JavascriptInterface public void speichern(final String name,final String t){if(name==null||t==null||t.length()>8000000)return;haupt.post(new Runnable(){public void run(){if(!vorn||zuSpeichern!=null)return;zuSpeichern=t;try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,name.replaceAll("[\\\\/:*?\"<>|]","_")),2);}catch(ActivityNotFoundException x){zuSpeichern=null;}}});}}
+ /** Das Einzige, was die Seite vom Handy will: eine Datei ablegen. Wohin, entscheidet immer der Mensch im Dialog. */
+ final class Bruecke{@JavascriptInterface public void speichern(String name,String t){if(t!=null&&t.length()<8000000)ablegen(name,t.getBytes(StandardCharsets.UTF_8));}
+  @JavascriptInterface public void speichernDatei(String name,String b64){if(b64!=null&&b64.length()<30000000)try{ablegen(name,android.util.Base64.decode(b64,0));}catch(IllegalArgumentException x){}}
+  private void ablegen(final String name,final byte[] t){if(name==null)return;haupt.post(new Runnable(){public void run(){if(!vorn||zuSpeichern!=null)return;zuSpeichern=t;try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,name.replaceAll("[\\\\/:*?\"<>|]","_")),2);}catch(ActivityNotFoundException x){zuSpeichern=null;}}});}}
  static boolean nurTon(PermissionRequest r){String[] w=r.getResources();return w!=null&&w.length==1&&PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(w[0]);}
  private static Uri ohneStrich(Uri u){return u==null?null:Uri.parse(u.getScheme()+"://"+u.getAuthority());}
  @Override public void onRequestPermissionsResult(int n,String[] p,int[] r){super.onRequestPermissionsResult(n,p,r);if(n!=3||mikro==null)return;PermissionRequest m=mikro;mikro=null;if(r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED)m.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else m.deny();}
  @Override protected void onActivityResult(int n,int r,Intent i){
   super.onActivityResult(n,r,i);
   if(n==1&&dateien!=null){List<Uri> l=new ArrayList<Uri>();if(r==RESULT_OK&&i!=null){if(i.getClipData()!=null)for(int k=0;k<i.getClipData().getItemCount();k++)l.add(i.getClipData().getItemAt(k).getUri());else if(i.getData()!=null)l.add(i.getData());}dateien.onReceiveValue(l.isEmpty()?null:l.toArray(new Uri[0]));dateien=null;}
-  if(n==2){String t=zuSpeichern;zuSpeichern=null;if(r==RESULT_OK&&i!=null&&i.getData()!=null&&t!=null)try{OutputStream o=getContentResolver().openOutputStream(i.getData());o.write(t.getBytes(StandardCharsets.UTF_8));o.close();Toast.makeText(this,"Gespeichert",Toast.LENGTH_SHORT).show();}catch(Exception x){Toast.makeText(this,"Das Speichern ging nicht.",Toast.LENGTH_LONG).show();}}
+  if(n==2){byte[] t=zuSpeichern;zuSpeichern=null;if(r==RESULT_OK&&i!=null&&i.getData()!=null&&t!=null)try{OutputStream o=getContentResolver().openOutputStream(i.getData());o.write(t);o.close();Toast.makeText(this,"Gespeichert",Toast.LENGTH_SHORT).show();}catch(Exception x){Toast.makeText(this,"Das Speichern ging nicht.",Toast.LENGTH_LONG).show();}}
  }
 
  // ------------------------------------------------ Update der App selbst. Android nimmt nur Pakete mit derselben Unterschrift an.

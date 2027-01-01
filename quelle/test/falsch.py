@@ -5,6 +5,10 @@ S=dict(geladen=0,anfragen=[],werk=[],weg=False)
 def antwort(ms,mt):
     f=ms[-1]['content'];f=f if isinstance(f,str) else f[0]['text']
     if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
+    alles=' '.join(str(m['content']) for m in ms)
+    if 'Prüfe deine Antwort streng' in f and 'Ewig' in alles:return 'Der Rand stimmt nicht.','stop'
+    if 'Prüfe deine Antwort streng' in f and 'Pendel' in alles:S['pruef2']=S.get('pruef2',0)+1;return ['Alpha fehlt oben im Kopf.','Zuviel Text bei Gamma und Delta.'][S['pruef2']%2],'stop'
+    if 'Diese Mängel hast du' in f and 'Pendel' in alles:t=ms[-2]['content'];return (t[:-7] if t.endswith('Pendelt') else t+'Pendelt'),'stop'
     if 'Prüfe deine Antwort streng' in f:S['pruef']=S.get('pruef',0)+1;return ('FERTIG' if S['pruef']%3==0 else 'Der Titel fehlt, langsam.'),'stop'
     if 'Diese Mängel hast du' in f:return ms[-2]['content']+'\nVerbessert.','stop'
     if 'Titel aus' in f:return 'Flugspiel bauen','stop'

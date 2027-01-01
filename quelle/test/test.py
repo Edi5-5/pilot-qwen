@@ -45,8 +45,15 @@ try:
     for i in range(7):r=tu('senden',chat=r['chat'],text='Hallo '+str(i)+' wort '*1100);x=warte(r)
     ok('langes Gespräch läuft weiter',x['status']=='fertig' and g('/api/chat?id='+r['chat'])['kurz'],x);mx=max(sum(len(str(m['content'])) for m in q['messages'])/3.1+q['max_tokens'] for q in S()['anfragen'][vor:]);ok('nie über dem Kontext',mx<8300,(mx,[(q['max_tokens'],[(m['role'],len(str(m['content']))) for m in q['messages']]) for q in S()['anfragen'][vor:] if sum(len(str(m['content'])) for m in q['messages'])/3.1+q['max_tokens']>8300]))
     # Dranbleiben und Papier
-    r=tu('senden',text='Hallo Verbessern');warte(r);c=r['chat'];v=tu('verbessern',chat=c,id=r['nachricht'],runden=10);x=warte(v,zeit=30);m=g('/api/chat?id='+c)['nachrichten'][-1];ok('Dranbleiben: hört auf, wenn nichts mehr fehlt',x['text'].endswith('Verbessert.\nVerbessert.') and len(m['schritte'])==2 and len(m['fassungen'])==2 and 'nichts mehr' in m['hinweis'],(x,m))
-    v=tu('verbessern',chat=c,id=m['id'],runden=1);warte(v,zeit=30);m=g('/api/chat?id='+c)['nachrichten'][-1];ok('Dranbleiben: höchstens so viele Runden wie gewählt',len(m['schritte'])==1 and 'nach 1 Runde.' in m['hinweis'],m);v=tu('verbessern',chat=c,id=m['id'],runden=5);time.sleep(.5);tu('stopp',chat=c);warte(v);n2=g('/api/chat?id='+c)['nachrichten'][-1];ok('Dranbleiben anhalten behält die ganze Fassung',n2['status']=='fertig' and n2['text'].startswith(m['text'][:50]) and 'Angehalten' in n2['hinweis'],n2)
+    r=tu('senden',text='Hallo Verbessern',denken='best');x=warte(r,zeit=40);c=r['chat'];h=lambda:g('/api/chat?id='+c)['nachrichten'][-1];m=h();ok('Verbessern: hört auf, wenn nichts mehr fehlt',x['text'].endswith('Verbessert.\nVerbessert.') and len(m['schritte'])==2 and m['status']=='fertig' and 'nach 2 Runden nichts mehr' in m['hinweis'] and 'Verbessert.' not in m['erste'],(x,m))
+    ok('Verbessern: lange nachgedacht, Chat hat Titel',g('/api/chat?id='+c)['titel']=='Flugspiel bauen' and any(q['reasoning_effort']=='high' for q in S()['anfragen']))
+    v=tu('senden',chat=c,text='Ewig so',denken='best');warte(v,zeit=40);e=h();ok('Verbessern: immer derselbe Mangel',len(e['schritte'])==2 and 'denselben Mangel' in e['hinweis'],e)
+    v=tu('senden',text='Pendel hin und her',denken='best');c=v['chat'];warte(v,zeit=40);e=h();ok('Verbessern: dreht sich nicht im Kreis',len(e['schritte'])==1 and 'von vorher' in e['hinweis'],e)
+    c=r['chat'];v=tu('nochmal',chat=c,id=m['id'],denken='best')
+    for _ in range(200):
+        if g(f"/api/lauf?chat={c}&id={v['nachricht']}").get('runde',0)>1:break
+        time.sleep(.05)
+    tu('stopp',chat=c);warte(v);n2=next(q for q in [h()]);ok('Verbessern anhalten behält die ganze Fassung',n2['status']=='fertig' and n2['text'].startswith(m['erste'][:50]) and 'Angehalten' in n2['hinweis'],n2)
     import zipfile,io;p=tu('papier',chat=c,id=m['id'],art='pdf');q=tu('papier',chat=c,id=m['id'],art='docx');ok('PDF und Word',base64.b64decode(p['inhalt'])[:5]==b'%PDF-' and p['name'].endswith('.pdf') and 'berschrift' in zipfile.ZipFile(io.BytesIO(base64.b64decode(q['inhalt']))).read('word/document.xml').decode() and q['name'].endswith('.docx'),p)
     # Internet
     r=tu('senden',text='Nenne die drei Schlagzeilen auf tagesschau.de',netz=True);x=warte(r);m=g('/api/chat?id='+r['chat'])['nachrichten'];fr=str(S()['anfragen'][-3:]);ok('genannte Seite direkt gelesen','Erste grosse Schlagzeile' in fr and 'Meldung aus dem Feed' in fr and 'Internet-Knopf ist an' in fr and 'tagesschau.de' in str(m[0].get('quellen')),(m[0],fr[:1500]))

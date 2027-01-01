@@ -1,12 +1,12 @@
 """Pilot Qwen | Dienst hinter der App: Chats, Vorschau, LM Studio, Spielmodus. Nur 127.0.0.1, nur Python-Standardbibliothek.
 Aufruf: python3 -I -B dienst.py   (Umgebung: PILOT_PORT, PILOT_DATEN, PILOT_LM, PILOT_WERKSTATT, PILOT_WERKORDNER für Tests)"""
-import base64, http.client, json, os, re, secrets, shutil, signal, socket, subprocess as sp, sys, threading, time, urllib.parse, urllib.request
+import difflib,base64, http.client, json, os, re, secrets, shutil, signal, socket, subprocess as sp, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
 import archiv, handy, netz, papier, spiel, sprache, staende, tresor
-VERSION=os.environ.get('PILOT_VERSION') or '1.7.0'
+VERSION=os.environ.get('PILOT_VERSION') or '1.8.0'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')
@@ -305,7 +305,7 @@ def dreht(t):
     return False
 class Lauf:
     def __init__(s,c,m,denken,suche):
-        s.raum=innen();s.c,s.m,s.denken,s.suche=c,m,denken,suche and not s.raum;s.ende=False;s.spiel=False;s.leer=False;s.k=None;s.sicher=0.0
+        s.raum=innen();s.stufe=denken;s.best=denken=='best';s.vorher='';s.c,s.m,s.denken,s.suche=c,m,'high' if s.best else denken,suche and not s.raum;s.ende=False;s.spiel=False;s.leer=False;s.k=None;s.sicher=0.0
     def halt(s,spiel=False):
         s.spiel=s.spiel or spiel;s.ende=True;k=s.k
         try:k and k.sock and k.sock.shutdown(socket.SHUT_RDWR)
@@ -366,7 +366,7 @@ class Lauf:
                 if s.ende:raise Halt()
             try:
                 if s.ende:raise Halt()
-                if MODUS.aktiv():s.spiel=True;MODUS.offen.append((s.c['id'],m['id'],s.denken,s.suche,s.raum));raise Halt()
+                if MODUS.aktiv():s.spiel=True;MODUS.offen.append((s.c['id'],m['id'],s.stufe,s.suche,s.raum));raise Halt()
                 begonnen=time.time();m.update(status='laeuft',phase='starten',beginn=begonnen);gehalten=werk_sag('pause','chat');threading.Thread(target=s.puls,daemon=True).start()
                 qwen_an()
                 if s.ende:raise Halt()
@@ -375,17 +375,23 @@ class Lauf:
                 if s.suche and not frage.get('quellen'):s.finde(frage)
                 m['phase']='lesen';ms,lang=verlauf(s.c,m['vor'],s)
                 if s.leer and isinstance(ms[-1]['content'],str):ms[-1]=dict(ms[-1],content='Die App hat eben im Internet gesucht und nichts Brauchbares gefunden. Sag das in einem Satz, rate keine aktuellen Angaben und hilf nur mit dem, was du sicher weißt.\n\n'+ms[-1]['content'])
-                s.verbessere(ms,lang) if m.get('runden') else s.schreibe(ms,lang)
+                titel=lambda:s.c.get('titel_auto') and len(weg(s.c,m['id']))==2 and s.titel(frage)
+                if not m.get('ganz'):
+                    vor=m.get('hinweis');s.schreibe(ms,lang)
+                    if s.best and m['text'].strip() and m.get('hinweis')==vor:m['ganz']=True;s.speichern(True);m['phase']='pruefen';titel()
+                if m.get('ganz'):s.verbessere(ms,lang)
                 m['status']='fertig'
                 if not m['text'].strip():raise Nein('Qwen hat nur nachgedacht und nichts geantwortet. Versuch es mit weniger Nachdenken noch einmal.')
-                if s.c.get('titel_auto') and not m.get('runden') and len(weg(s.c,m['id']))==2:s.titel(frage)
+                titel()
             finally:
                 if gehalten:werk_sag('weiter','chat')
                 BAHN.release()
         except Halt:
             m['status']='pause' if s.spiel else 'angehalten'
-            if m.get('runden') and m['text'] and not s.spiel:m.update(status='fertig',hinweis='Angehalten. Das hier ist die letzte ganze Fassung.')
-        except (Nein,Weg) as ex:m.update(status='fehler',fehler='LM Studio antwortet nicht mehr. '+str(ex)[:200] if isinstance(ex,Weg) else str(ex))
+            if m.get('ganz') and m['text'] and not s.spiel:m.update(status='fertig',hinweis=(s.vorher+' Angehalten. Das hier ist die letzte ganze Fassung.').strip())
+        except (Nein,Weg) as ex:
+          if m.get('ganz') and m['text']:m.update(status='fertig',hinweis='Das Verbessern brach ab, weil LM Studio nicht mehr antwortete. Das hier ist die letzte ganze Fassung.')
+          else:m.update(status='fehler',fehler='LM Studio antwortet nicht mehr. '+str(ex)[:200] if isinstance(ex,Weg) else str(ex))
         except Exception as ex:protokoll(ex);m.update(status='fehler',fehler='Unerwarteter Fehler: '+str(ex)[:200])
         finally:
             m.pop('phase',None);m.pop('beginn',None)
@@ -446,20 +452,23 @@ class Lauf:
         m['hinweis']='Die Antwort ist sehr lang. Schreib „weiter“, wenn noch etwas fehlt.'
     def sammle(s,ms,most,denken):return ''.join(t for a,t in s.strom(ms,most,denken) if a=='text').strip()
     def verbessere(s,ms,lang):
-        """Dranbleiben: Qwen prüft die eigene Antwort und schreibt sie besser, höchstens so viele Runden wie gewählt. Im Text steht immer eine ganze Fassung."""
-        m=s.m;k=QWEN['kontext'] or 8192;schritte=m.setdefault('schritte',[])
-        while len(schritte)<m['runden']:
-            alt=m['text'];n=schaetz(alt);m['runde']=len(schritte)+1;m['phase']='pruefen'
-            if lang+2*n+1500>k:m['hinweis']='Die Antwort ist zu lang, um sie noch einmal ganz zu überarbeiten.';return
+        """Modus Verbessern: prüfen und besser schreiben, bis Qwen nichts mehr findet. Im Text steht immer eine ganze Fassung, angehalten wird nie mitten in einer."""
+        m=s.m;k=QWEN['kontext'] or 8192;schritte=m.setdefault('schritte',[]);form=lambda t:re.sub(r'\s+',' ',t).strip();gleich=lambda a,b:difflib.SequenceMatcher(None,form(a).lower(),form(b).lower()).ratio()>.85
+        sag=lambda t:m.update(hinweis=(s.vorher+' '+t).strip());s.vorher=m.get('hinweis','');m.setdefault('erste',m['text']);gesehen={form(m['text'])};winzig=0
+        for _ in range(40):                                               # Notbremse, im Alltag greift vorher eine der Regeln unten
+            alt=m['text'];n=schaetz(alt);m['runde']=len(schritte)+1;m['phase']='pruefen';bisher='\n'.join('- '+x[:250].replace('\n',' ') for x in schritte[-8:])
+            if lang+2*n+1500>k:return sag('Die Antwort ist zu lang, um sie noch einmal ganz zu überarbeiten.')
             da=ms+[dict(role='assistant',content=alt)]
-            kritik=s.sammle(da+[dict(role='user',content='Prüfe deine Antwort streng gegen meine Aufgabe, als hätte sie jemand anderes geschrieben. Geh jede Forderung einzeln durch und spiele Code im Kopf durch. Nenne höchstens 3 echte Mängel, je einen kurzen Satz mit der Stelle. Keine Geschmacksfragen, nichts dazuerfinden. Gibt es keinen echten Mangel, antworte nur mit dem Wort FERTIG.')],max(600,min(6000,k-lang-n-400)),s.denken)
-            if not kritik or re.match(r'\W*FERTIG\b',kritik):m['hinweis']='Qwen findet nichts mehr zu verbessern.' if schritte else 'Qwen hat die Antwort geprüft und keinen Mangel gefunden.';return
+            kritik=s.sammle(da+[dict(role='user',content='Prüfe deine Antwort streng gegen meine Aufgabe, als hätte sie jemand anderes geschrieben. Geh jede Forderung einzeln durch, rechne nach und spiele Code im Kopf durch. Nenne höchstens 3 echte Mängel, je einen kurzen Satz mit der Stelle. Keine Geschmacksfragen, nichts dazuerfinden.'+('\n\nDas ist in früheren Runden schon bemängelt worden:\n'+bisher+'\nNenne davon nur, was immer noch falsch ist.' if bisher else '')+(' Es zählt nur noch, was die Antwort falsch, unvollständig oder unbrauchbar macht.' if len(schritte)>2 else '')+' Gibt es keinen echten Mangel, antworte nur mit dem Wort FERTIG.')],max(600,min(6000,k-lang-n-schaetz(bisher)-500)),'low' if s.best else s.denken)
+            if not kritik or re.match(r'\W*FERTIG\b',kritik):return sag('Qwen findet nach '+str(len(schritte))+(' Runde' if len(schritte)==1 else ' Runden')+' nichts mehr zu verbessern.' if schritte else 'Qwen hat die Antwort geprüft und keinen Mangel gefunden.')
+            if sum(gleich(kritik[:800],x) for x in schritte)>1:return sag('Qwen nennt immer wieder denselben Mangel und bekommt ihn nicht weg, deshalb ist Schluss: '+form(kritik)[:300])
             m['phase']='verbessern';neu=s.sammle(da+[dict(role='user',content='Diese Mängel hast du gefunden:\n'+kritik[:3000]+'\n\nBehebe genau diese Mängel und lass alles andere, wie es ist. Schreib die ganze Antwort neu, vollständig und ohne Einleitung oder Kommentar zu den Änderungen. Dateien immer ganz ausgeben, nicht als Änderung.')],max(600,k-lang-n-schaetz(kritik)-400),'off')
-            if s.grund=='length' or len(neu)<len(alt)*.4 or dreht(neu):m['hinweis']='Die nächste Fassung kam nicht ganz an. Ich habe die vorige behalten.';return
-            schritte.append(kritik[:800])
-            if neu==alt:return
-            m['text']=neu;s.speichern(True)
-        m['hinweis']='Fertig nach '+str(len(schritte))+(' Runde.' if len(schritte)==1 else ' Runden.')
+            if s.grund=='length' or len(neu)<len(alt)*.4 or dreht(neu):return sag('Die nächste Fassung kam nicht ganz an. Ich habe die vorige behalten.')
+            if form(neu) in gesehen:return sag('Mehr bekommt Qwen nicht verbessert, es kam wieder eine Fassung von vorher heraus.')
+            gesehen.add(form(neu));a,b=form(alt).split(' '),form(neu).split(' ');winzig=winzig+1 if len(a)<6000 and difflib.SequenceMatcher(None,a,b).ratio()>.995 else 0
+            schritte.append(kritik[:800]);m['text']=neu;s.speichern(True)
+            if winzig>2:return sag('Es ändern sich nur noch Kleinigkeiten, deshalb ist Schluss.')
+        sag('Nach 40 Runden ist Schluss, damit es nicht ewig läuft.')
     def titel(s,frage):
         t=re.sub(r'\s+',' ',frage['text']).strip()
         try:
@@ -475,7 +484,7 @@ class Modus:
     def aktiv(s):return bool(s.name)
     def pause(s,name):
         s.name=name;s.seit=time.time();s.offen=[];s.fehler=''
-        for l in list(LAEUFE.values()):s.offen.append((l.c['id'],l.m['id'],l.denken,l.suche,l.raum));l.halt(True)
+        for l in list(LAEUFE.values()):s.offen.append((l.c['id'],l.m['id'],l.stufe,l.suche,l.raum));l.halt(True)
         werk_sag('pause','spiel');s.war=nachsehen()['geladen']
         try:qwen_aus()
         except Nein as ex:s.fehler=str(ex)
@@ -562,9 +571,9 @@ def nochmal(c,i,denken,suche,selbe=False):
     m=c['nachrichten'].get(i)
     if not m or m['rolle']!='qwen':raise Nein('Diese Antwort gibt es nicht.')
     if selbe:
-        m.update(text=m['text'] if m.get('runden') else '',gedanken='',status='wartet');m.pop('hinweis',None);m.pop('fehler',None);c['blatt']=i;Lauf(c,m,denken,suche).start();return dict(chat=c['id'],nachricht=i)
+        m['ganz']=bool(m.get('ganz') or m.get('runden'));m.update(text=m['text'] if m['ganz'] else '',gedanken='',status='wartet');m.pop('hinweis',None);m.pop('fehler',None);c['blatt']=i;Lauf(c,m,denken,suche).start();return dict(chat=c['id'],nachricht=i)
     return antwort(c,m['vor'],denken,suche)
-def stufe(b):return b.get('denken') if b.get('denken') in ('off','low','high') else einst()['denken']
+def stufe(b):return b.get('denken') if b.get('denken') in ('off','low','high','best') else einst()['denken']
 def text_(b,k,n):
     t=b.get(k,'')
     if not isinstance(t,str):raise Nein('Ungültige Eingabe.')
@@ -586,11 +595,6 @@ def t_stopp(b):
         if l.raum==innen() and l.c['id']==b.get('chat'):l.halt()
 def t_nochmal(b):
     with SPERRE:c=chat(b.get('chat'));frei(c);return nochmal(c,b.get('id'),stufe(b),bool(b.get('netz')))
-def t_verbessern(b):
-    with SPERRE:
-        c=chat(b.get('chat'));frei(c);m=c['nachrichten'].get(b.get('id'))
-        if not m or m['rolle']!='qwen' or not m['text'].strip():raise Nein('Diese Antwort gibt es nicht.')
-        a=dazu(c,'qwen',m['text'],m['vor'],status='wartet',denken=stufe(b),runden=b['runden'] if b.get('runden') in (1,3,5,10) else 3);sichern(c);Lauf(c,a,stufe(b),False).start();return dict(chat=c['id'],nachricht=a['id'])
 def t_papier(b):
     """Eine Antwort als PDF oder Word. Nichts davon bleibt auf der Platte."""
     m=chat(b.get('chat'))['nachrichten'].get(b.get('id'))
@@ -760,8 +764,8 @@ def t_handy(b):
     if b.get('code'):return ZUGANG.neuer_code()
     return {}
 def t_ende(b):threading.Thread(target=lambda:(time.sleep(.2),beenden()),daemon=True).start()
-TUN=dict(bildschirm=t_bildschirm,verbessern=t_verbessern,papier=t_papier,senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,sprache=t_sprache,muster=t_muster,heft=t_heft,handy=t_handy,ende=t_ende)
-IM_HEFT={'bildschirm','verbessern','papier','senden','stopp','nochmal','fassung','chat','weg','zurueck','merken','vergessen','einstellung','projekt','datei','archiv','muster','heft'}
+TUN=dict(bildschirm=t_bildschirm,papier=t_papier,senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,sprache=t_sprache,muster=t_muster,heft=t_heft,handy=t_handy,ende=t_ende)
+IM_HEFT={'bildschirm','papier','senden','stopp','nochmal','fassung','chat','weg','zurueck','merken','vergessen','einstellung','projekt','datei','archiv','muster','heft'}
 def zeige_m(c,m):
     g=geschwister(c,m);return dict({k:v for k,v in m.items() if k not in ('quellen_text',)},fassungen=[x['id'] for x in g])
 def zeige_chat(i):

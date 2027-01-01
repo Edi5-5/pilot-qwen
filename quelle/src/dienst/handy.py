@@ -71,7 +71,7 @@ class Zugang:
         h=hashlib.sha256(t.encode()).hexdigest();return any(hmac.compare_digest(h,g['hash']) for g in s.geraete())
     def entferne(s,i):
         with S:s.schreib(s.o/'geraete.json',[g for g in s.geraete() if g['id']!=i])
-DARF={'papier','senden','stopp','nochmal','fassung','standzurueck','chat','weg','zurueck','merken','vergessen','einstellung','qwen','spiel','projekt','datei','archiv','sprache','hoeren','sagen','muster','heft'}
+DARF={'geweckt','papier','senden','stopp','nochmal','fassung','standzurueck','chat','weg','zurueck','merken','vergessen','einstellung','qwen','spiel','projekt','datei','archiv','sprache','hoeren','sagen','muster','heft'}
 DARF_EINST={'kontext','denken','anweisung','spielmodus','archiv_tage','nie_weg'}
 def handyseite(Seite,z,nein,daten,version,csp,hier,tun):
     """Gleiche Oberfläche wie am PC, aber nur für gekoppelte Handys und ohne alles, was den PC selbst verwaltet."""

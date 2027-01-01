@@ -6,7 +6,7 @@ import java.io.*;import java.net.HttpURLConnection;import java.net.URL;import ja
 public final class Haupt extends Activity{
  static final String UPDATE="https://raw.githubusercontent.com/Edi5-5/pilot-qwen/main/handy/";static final int TIEF=0xff102e28,LIME=0xffc9ef81,HELL=0xfff6fbf4,LEISE=0xffa9c1b5;
  private SharedPreferences ablage;private LinearLayout wurzel,leiste;private FrameLayout raum;private WebView web;private ValueCallback<Uri[]> dateien;private PermissionRequest mikro;private byte[] zuSpeichern;private final Handler haupt=new Handler(Looper.getMainLooper());
- private boolean offen,verbindet,vorn;private File paket;private int lauf;private BroadcastReceiver melder;
+ private boolean offen,verbindet,vorn,geweckt;private File paket;private int lauf;private BroadcastReceiver melder;
 
  @Override protected void onCreate(Bundle b){
   super.onCreate(b);ablage=getSharedPreferences("pilot",MODE_PRIVATE);wurzel=new LinearLayout(this);wurzel.setOrientation(LinearLayout.VERTICAL);wurzel.setBackgroundColor(TIEF);
@@ -73,7 +73,38 @@ public final class Haupt extends Activity{
  }
  private void getrennt(){
   lauf++;LinearLayout l=seite("Dein PC ist nicht erreichbar","Ist er an und mit Pilot Qwen gestartet? Zu Hause muss das WLAN an sein, unterwegs die VPN-Verbindung nach Hause (WireGuard).");Button n=knopf("Noch einmal",true);l.addView(n,platz(22));n.setOnClickListener(new View.OnClickListener(){public void onClick(View v){verbinde();}});
+  if(Weck.mac(ablage.getString("mac",""))){Button w=knopf("PC wecken",true);l.addView(w,platz(10));w.setOnClickListener(new View.OnClickListener(){public void onClick(View v){wecke();}});Button u=knopf("Von unterwegs wecken einrichten",false);l.addView(u,platz(10));u.setOnClickListener(new View.OnClickListener(){public void onClick(View v){fritzseite();}});}
   Button k=knopf("Neu koppeln",false);l.addView(k,platz(10));k.setOnClickListener(new View.OnClickListener(){public void onClick(View v){koppelseite("");}});
+ }
+ // ------------------------------------------------ Wecken
+ /** Zugang zur FRITZ!Box: liegt nur auf diesem Handy, verschlüsselt mit einem Schlüssel, den Android nicht herausgibt. */
+ private static javax.crypto.SecretKey tresor()throws Exception{
+  java.security.KeyStore k=java.security.KeyStore.getInstance("AndroidKeyStore");k.load(null);java.security.Key s=k.getKey("fritz",null);if(s!=null)return (javax.crypto.SecretKey)s;
+  javax.crypto.KeyGenerator g=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new android.security.keystore.KeyGenParameterSpec.Builder("fritz",3).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());return g.generateKey();
+ }
+ private static String zu(String t)throws Exception{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(1,tresor());return android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(t.getBytes(StandardCharsets.UTF_8)),2);}
+ private static String auf(String t)throws Exception{String[] x=t.split(":");javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(2,tresor(),new javax.crypto.spec.GCMParameterSpec(128,android.util.Base64.decode(x[0],2)));return new String(c.doFinal(android.util.Base64.decode(x[1],2)),StandardCharsets.UTF_8);}
+ private void wecke(){
+  final int nr=++lauf;final LinearLayout l=seite("Ich wecke deinen PC","Das dauert meistens unter einer Minute.");final TextView st=text("",15,LIME);st.setGravity(Gravity.CENTER);st.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);l.addView(st,platz(14));
+  new Thread(){public void run(){
+   final String m=ablage.getString("mac",""),fp=ablage.getString("fp","");String o=ablage.getString("ort",""),f="";boolean da=false;String name=ablage.getString("fritzname",""),g=ablage.getString("fritzwort","");
+   if(!g.isEmpty())try{String p=Weck.fritz(ablage.getString("fritzort",Weck.box(o)),49443,ablage.getString("fritzfp",""),name,auf(g),m);ablage.edit().putString("fritzfp",p).apply();}catch(Netz.Abgelehnt x){f=x.getMessage();}catch(Exception x){f="Die FRITZ!Box ist nicht erreichbar.";}
+   long ende=System.currentTimeMillis()+90000;
+   for(int i=0;!da&&nr==lauf&&System.currentTimeMillis()<ende;i++){if(i%4==0)Weck.funk(m,o,9);da=fp.equals(Netz.fingerabdruck(o,Netz.PORT,2500));if(!da)try{Thread.sleep(1500);}catch(InterruptedException x){}}
+   if(!da&&nr==lauf){Map<String,String> n=Netz.suche(Netz.nachbarn(o),Netz.PORT,fp);if(!n.isEmpty()){o=n.keySet().iterator().next();ablage.edit().putString("ort",o).apply();da=true;}}
+   final boolean D=da;final String F=f,G=g;haupt.post(new Runnable(){public void run(){if(nr!=lauf||isDestroyed())return;if(D){geweckt=true;oeffne();return;}getrennt();
+    Toast.makeText(Haupt.this,!F.isEmpty()?F:G.isEmpty()?"Der PC ist nicht aufgewacht. Unterwegs brauchst du dafür die FRITZ!Box.":"Der PC ist nicht aufgewacht. Schläft er, oder ist er ganz aus?",Toast.LENGTH_LONG).show();}});
+  }}.start();
+ }
+ private void fritzseite(){
+  lauf++;final LinearLayout l=seite("Von unterwegs wecken","Über das VPN kann nur deine FRITZ!Box den PC wecken. Leg dort am besten einen eigenen Benutzer für die App an. Der Zugang bleibt verschlüsselt auf diesem Handy.");
+  final EditText ort=feld("Adresse der FRITZ!Box"),name=feld("Benutzername"),wort=feld("Passwort");ort.setText(ablage.getString("fritzort",Weck.box(ablage.getString("ort",""))));ort.setInputType(InputType.TYPE_CLASS_PHONE);ort.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789."));name.setText(ablage.getString("fritzname",""));wort.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+  l.addView(ort,platz(18));l.addView(name,platz(10));l.addView(wort,platz(10));Button s=knopf("Speichern und wecken",true);l.addView(s,platz(14));
+  s.setOnClickListener(new View.OnClickListener(){public void onClick(View v){String o=ort.getText().toString().trim();if(!o.matches("(10|172|192)(\\.\\d{1,3}){3}")||name.getText().length()==0||wort.getText().length()==0){Toast.makeText(Haupt.this,"Füll bitte alle drei Felder aus.",Toast.LENGTH_SHORT).show();return;}
+   try{ablage.edit().putString("fritzort",o).putString("fritzname",name.getText().toString().trim()).putString("fritzwort",zu(wort.getText().toString())).remove("fritzfp").apply();}catch(Exception x){Toast.makeText(Haupt.this,"Das Handy konnte den Zugang nicht sicher speichern.",Toast.LENGTH_LONG).show();return;}
+   ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(wort.getWindowToken(),0);wecke();}});
+  Button z=knopf("Zurück",false);l.addView(z,platz(10));z.setOnClickListener(new View.OnClickListener(){public void onClick(View v){getrennt();}});
+  if(!ablage.getString("fritzwort","").isEmpty()){Button w=knopf("Zugang vom Handy löschen",false);l.addView(w,platz(10));w.setOnClickListener(new View.OnClickListener(){public void onClick(View v){ablage.edit().remove("fritzort").remove("fritzname").remove("fritzwort").remove("fritzfp").apply();getrennt();}});}
  }
  private void pruefeVerbindung(){
   final int nr=lauf;final String o=ablage.getString("ort",""),fp=ablage.getString("fp","");
@@ -99,10 +130,11 @@ public final class Haupt extends Activity{
    @Override public void onPermissionRequestCanceled(PermissionRequest r){if(r==mikro)mikro=null;}
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> c,FileChooserParams p){if(dateien!=null)dateien.onReceiveValue(null);dateien=c;try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);}catch(ActivityNotFoundException x){dateien=null;return false;}return true;}});
   CookieManager k=CookieManager.getInstance();k.setAcceptCookie(true);k.setAcceptThirdPartyCookies(w,false);
-  k.setCookie(basis(),"pilot="+ablage.getString("schluessel","")+"; Path=/; Secure; HttpOnly; SameSite=Strict",new ValueCallback<Boolean>(){public void onReceiveValue(Boolean x){if(w==web)w.loadUrl(basis()+"/");}});
+  k.setCookie(basis(),"pilot="+ablage.getString("schluessel","")+"; Path=/; Secure; HttpOnly; SameSite=Strict",new ValueCallback<Boolean>(){public void onReceiveValue(Boolean x){if(w==web)w.loadUrl(basis()+(geweckt?"/?geweckt=1":"/"));geweckt=false;}});
  }
  /** Das Einzige, was die Seite vom Handy will: eine Datei ablegen. Wohin, entscheidet immer der Mensch im Dialog. */
- final class Bruecke{@JavascriptInterface public void speichern(String name,String t){if(t!=null&&t.length()<8000000)ablegen(name,t.getBytes(StandardCharsets.UTF_8));}
+ final class Bruecke{@JavascriptInterface public void weckdaten(String m){if(Weck.mac(m))ablage.edit().putString("mac",m).apply();else ablage.edit().remove("mac").apply();}
+  @JavascriptInterface public void speichern(String name,String t){if(t!=null&&t.length()<8000000)ablegen(name,t.getBytes(StandardCharsets.UTF_8));}
   @JavascriptInterface public void speichernDatei(String name,String b64){if(b64!=null&&b64.length()<30000000)try{ablegen(name,android.util.Base64.decode(b64,0));}catch(IllegalArgumentException x){}}
   private void ablegen(final String name,final byte[] t){if(name==null)return;haupt.post(new Runnable(){public void run(){if(!vorn||zuSpeichern!=null)return;zuSpeichern=t;try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,name.replaceAll("[\\\\/:*?\"<>|]","_")),2);}catch(ActivityNotFoundException x){zuSpeichern=null;}}});}}
  static boolean nurTon(PermissionRequest r){String[] w=r.getResources();return w!=null&&w.length==1&&PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(w[0]);}

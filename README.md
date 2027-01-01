@@ -1,5 +1,5 @@
 # Pilot Qwen
-Eine App für Linux, mit der du ein eigenes Qwen in LM Studio benutzt. Alles läuft auf dem eigenen PC.
+Eine App für Linux, mit der du ein eigenes Qwen auf dem eigenen PC benutzt. Sie startet die KI selbst (llama.cpp, NVIDIA-Karte) und kann auch ein laufendes LM Studio nutzen. Alles bleibt auf dem eigenen PC.
 
 - `update/`: das aktuelle Update. Die App holt es von selbst und nimmt es nur mit gültiger Unterschrift an.
 - `handy/`: die App für Android und ihr Update. Sie zeigt Pilot Qwen vom eigenen PC, nur im eigenen WLAN und nur nach dem Koppeln.

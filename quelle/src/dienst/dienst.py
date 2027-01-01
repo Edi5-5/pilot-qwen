@@ -6,7 +6,7 @@ from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
 import archiv, handy, ki, netz, papier, spiel, sprache, staende, tresor, wecken
-VERSION=os.environ.get('PILOT_VERSION') or '1.10.1'
+VERSION=os.environ.get('PILOT_VERSION') or '1.10.2'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')
@@ -200,9 +200,11 @@ def qwen_an(neu=False,kontext=0):
                 else:raise Nein('Die KI ist noch nicht eingerichtet, und LM Studio antwortet nicht.' if MOTOR else 'LM Studio ist nicht erreichbar.')
             if not QWEN['modell']:raise Nein('Auf diesem PC ist kein Modell vorhanden.')
             if QWEN['geladen'] and neu:frag(lmort(),'POST','/api/v1/models/unload',dict(instance_id=QWEN['instanz']),120)
-            if neu or not QWEN['geladen']:frag(lmort(),'POST','/api/v1/models/load',dict(model=QWEN['modell'],context_length=kontext or grund_kontext()),600)
+            if neu or not QWEN['geladen']:frag(lmort(),'POST','/api/v1/models/load',dict(model=QWEN['modell'],context_length=kontext or grund_kontext()),3600)
             nachsehen()
-        except (Nein,Weg,sp.SubprocessError,OSError) as ex:QWEN['fehler']='Qwen ließ sich nicht starten: '+str(ex)[:300];raise Nein(QWEN['fehler'])
+        except (Nein,Weg,sp.SubprocessError,OSError) as ex:
+            if 'abgebrochen' in str(ex):raise Nein(str(ex))
+            QWEN['fehler']='Qwen ließ sich nicht starten: '+str(ex)[:300];raise Nein(QWEN['fehler'])
         finally:QWEN['zustand']=''
 def qwen_aus():
     with UMBAU:
@@ -326,7 +328,9 @@ def erweitern(ziel):
     """Eine Stufe höher laden. Passt sie nicht auf die Karte, bleibt alles wie vorher. Zurück geht es erst beim nächsten Start, nicht bei jedem Chatwechsel."""
     alt=QWEN['kontext']
     try:qwen_an(True,ziel)
-    except Nein:ZU_GROSS[0]=ziel;qwen_an(True,alt);QWEN['fehler']=''
+    except Nein as ex:
+        if 'abgebrochen' in str(ex):raise
+        ZU_GROSS[0]=ziel;qwen_an(True,alt);QWEN['fehler']=''
 
 # ---------------------------------------------------------------- Ein Lauf: eine Antwort von Qwen
 BAHN=threading.Lock();LAEUFE={}
@@ -349,7 +353,9 @@ class Lauf:
     def __init__(s,c,m,denken,suche):
         s.raum=innen();s.stufe=denken;s.best=denken=='best';s.vorher='';s.c,s.m,s.denken,s.suche=c,m,'high' if s.best else denken,suche and not s.raum;s.ende=False;s.spiel=False;s.leer=False;s.k=s.dose=None;s.sicher=0.0
     def halt(s,spiel=False):
-        s.spiel=s.spiel or spiel;s.ende=True;k=s.dose                       # http.client vergisst den Anschluss, sobald die Antwort läuft, darum selbst gemerkt
+        s.spiel=s.spiel or spiel;s.ende=True
+        if s.m.get('phase') in ('starten','erweitern') and eigen():MOTOR.halt=True
+        k=s.dose                       # http.client vergisst den Anschluss, sobald die Antwort läuft, darum selbst gemerkt
         try:k and k.shutdown(socket.SHUT_RDWR)
         except OSError:pass
     def strom(s,ms,most,denken):
@@ -414,14 +420,21 @@ class Lauf:
                 if s.ende:raise Halt()
                 if MODUS.aktiv():s.spiel=True;MODUS.offen.append((s.c['id'],m['id'],s.stufe,s.suche,s.raum));raise Halt()
                 begonnen=time.time();m.update(status='laeuft',phase='starten',beginn=begonnen);gehalten=werk_sag('pause','chat');threading.Thread(target=s.puls,daemon=True).start()
-                qwen_an()
+                try:qwen_an()
+                except Nein:
+                    if s.ende:raise Halt()
+                    raise
                 if s.ende:raise Halt()
                 if s.raum:s.spurprobe()
                 frage=s.c['nachrichten'][m['vor']]
                 if s.suche and not frage.get('quellen'):s.finde(frage)
                 ziel=naechste(s.c,m['vor'])
                 if ziel:
-                    m['phase']='erweitern';erweitern(ziel)
+                    m['phase']='erweitern'
+                    try:erweitern(ziel)
+                    except Nein:
+                        if s.ende:raise Halt()
+                        raise
                     if s.ende:raise Halt()
                 m['phase']='lesen';ms,lang=verlauf(s.c,m['vor'],s)
                 if s.leer and isinstance(ms[-1]['content'],str):ms[-1]=dict(ms[-1],content='Die App hat eben im Internet gesucht und nichts Brauchbares gefunden. Sag das in einem Satz, rate keine aktuellen Angaben und hilf nur mit dem, was du sicher weißt.\n\n'+ms[-1]['content'])

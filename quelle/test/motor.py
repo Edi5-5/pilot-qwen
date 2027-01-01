@@ -49,6 +49,7 @@ try:
     tu('qwen',an=False);ok('Ausschalten beendet das Programm',bis(lambda:not lebt(pid) and not g('/api/stand')['qwen']['geladen'],8));r=tu('senden',text='Hallo drei');ok('nächste Frage schaltet wieder ein',fertig(r)['status']=='fertig',lauf(r));pid=[x for x in log() if 'start' in x][-1]['pid']
     tu('qwen',an=False);bis(lambda:not lebt(pid),8);c,t=roh(8174,'POST','/v1/chat/completions',dict(model='qwen/qwen4-35b-a3b',messages=[dict(role='user',content='Hallo Werkstatt')],max_tokens=50,reasoning_effort='none'));ok('Werkstatt fragt: KI geht dafür an',c==200 and 'DONE' in t,t);ok('Name wie bisher','"qwen/qwen4-35b-a3b"' in roh(8174,'GET','/v1/models')[1] and '"loaded"' in roh(8174,'GET','/api/v0/models')[1]);pid=[x for x in log() if 'start' in x][-1]['pid']
     os.kill(pid,signal.SIGKILL);time.sleep(.5);r=tu('senden',text='Hallo vier');ok('abgestürzte KI kommt wieder',fertig(r)['status']=='fertig',lauf(r));pid=[x for x in log() if 'start' in x][-1]['pid']
+    tu('qwen',an=False);bis(lambda:not lebt(pid),8);Path(str(L)+'.hdd').write_text('');n0=len(log());r=tu('senden',text='Hallo Platte');bis(lambda:any('start' in y for y in log()[n0:]));time.sleep(.5);z=time.time();tu('stopp',chat=r['chat']);x=fertig(r,9);ok('Anhalten, während das Modell lädt',x['status']=='angehalten' and time.time()-z<8 and not g('/api/stand')['qwen']['fehler'],(x,time.time()-z));Path(str(L)+'.hdd').unlink();r=tu('senden',text='Hallo danach');ok('danach lädt es wieder',fertig(r)['status']=='fertig',lauf(r));pid=[x for x in log() if 'start' in x][-1]['pid']
     P.kill();P.wait();ok('stürzt die App ab, bleibt nichts übrig',bis(lambda:not lebt(pid),5));L.write_text('');P=start();tu('einstellung',selbststart=False);P.terminate();P.wait(15);L.write_text('');P=start();time.sleep(3);ok('Selbststart abschaltbar',not log(),log())
     ok('nichts mitgeschrieben',not any('langsam im Spiel' in f.read_text(errors='ignore') for f in (D/'p').rglob('*') if f.is_file() and 'chats' not in str(f)))
     # Laden mit Prüfsumme
@@ -59,6 +60,10 @@ try:
         b=(D/(i+'.tar.gz')).read_bytes();P2.append((i+'.tar.gz',hashlib.sha256(b).hexdigest(),len(b)))
     os.environ.update(PILOT_TESTORT=str(H),PILOT_TESTLOG=str(L));ki.lader=lambda u:open(D/u.rsplit('/',1)[1],'rb');m=ki.Motor(D/'neu/ki',print,8175,[D/'m']);m.o.mkdir(parents=True);ki.PAKETE=P2;m.hole();ok('Laden und Einrichten',m.da() and (m.programm().parent/'libcudart.so.13').exists(),m.lage())
     ki.PAKETE=[(P2[0][0],'0'*64,P2[0][2])];m2=ki.Motor(D/'neu2/ki',lambda e:0,8176,[D/'m']);m2.o.mkdir(parents=True);m2.hole();ok('falsche Prüfsumme abgelehnt',not m2.bereit() and 'Prüfsumme' in m2.stand['fehler'] and not any(m2.o.iterdir()),m2.lage())
+    gross=D/'riesig';gross.touch();os.truncate(gross,17*10**9);ok('langsame Platte bekommt mehr Zeit',m.frist(dict(pfad=gross))>1200 and m.frist(dict(pfad=D/'hdd/Q/Qwen3.8-27B-Q4_K_M.gguf'))==300);Path(str(L)+'.hdd').write_text('');os.environ['PILOT_LADEFRIST']='2';n0=len(log())
+    try:m.an('qwen3.8-27b',32768);e=''
+    except ki.Fehler as ex:e=str(ex)
+    ok('Frist vorbei: klare Meldung, kein zweiter Versuch','langsamen Festplatte' in e and len([1 for y in log()[n0:] if 'start' in y])==1,e);Path(str(L)+'.hdd').unlink()
     f=D/'p/daten/dienst.log';ok('kein Fehlerprotokoll',not f.exists(),f.exists() and f.read_text()[-700:])
 finally:P.terminate();LM.terminate()
 print(n[1],'von',n[0]);os._exit(n[0]!=n[1])

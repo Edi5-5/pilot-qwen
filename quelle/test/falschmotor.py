@@ -8,7 +8,7 @@ if '--list-devices' in a:print('  CUDA0: Test');sys.exit()
 log(dict(start=a,pid=os.getpid()))
 if '--moe-cache-mib' in a and a[a.index('--moe-cache-mib')+1]=='4100':print('error: unable to allocate CUDA0 buffer',file=sys.stderr);sys.exit(1)
 if os.path.exists(o+'.eng') and a[a.index('--ctx-size')+1]==open(o+'.eng').read():sys.exit(1)
-K=os.environ['LLAMA_API_KEY'];bereit=time.time()+1
+K=os.environ['LLAMA_API_KEY'];bereit=time.time()+(60 if os.path.exists(o+'.hdd') else 1)
 class H(falsch.H):
     def do_GET(s):s.j({},200 if time.time()>bereit else 503)
     def do_POST(s):

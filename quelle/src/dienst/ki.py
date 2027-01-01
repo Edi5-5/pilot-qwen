@@ -110,6 +110,11 @@ class Motor:
     def zeile(s,m,kontext,port,art):
         a=[str(s.programm()),'--model',str(m['pfad']),'--ctx-size',str(kontext),'--host','127.0.0.1','--port',str(port),'--parallel','1','--threads',str(kerne()),'--jinja','--offline','--no-webui']+art
         return a+(['--mmproj',str(m['auge'])] if m['auge'] else [])
+    def frist(s,m):
+        """So lange darf das Laden dauern. Von einer Festplatte mit 60 MB/s braucht ein Modell mit 17 GB schon zehn Minuten."""
+        try:g=m['pfad'].stat().st_size/1e9
+        except OSError:g=0
+        return float(os.environ.get('PILOT_LADEFRIST') or max(300,90*g))
     def an(s,name,kontext):
         m=s.finde(name) or next(iter(s.modelle()),None)
         if not m:raise Fehler('Auf diesem PC liegt kein Modell.')
@@ -120,15 +125,16 @@ class Motor:
                 with socket.socket() as k:k.bind(('127.0.0.1',0));port=k.getsockname()[1]
                 key=secrets.token_hex(24);f=queue.Queue();s.q.put((s.zeile(m,kontext,port,art),s.umgebung(s.programm(),LLAMA_API_KEY=key),f));p=f.get()
                 if isinstance(p,Exception):raise Fehler('Der Motor startet nicht: '+str(p)[:200])
-                s.p=p;zeilen=[];lesen=threading.Thread(target=s.ablauf,args=(p,zeilen),daemon=True);lesen.start();ende=time.time()+300
+                s.p=p;zeilen=[];lesen=threading.Thread(target=s.ablauf,args=(p,zeilen),daemon=True);lesen.start();frist=s.frist(m);ende=time.time()+frist
                 while time.time()<ende and p.poll() is None and not s.halt:
                     try:
                         k=http.client.HTTPConnection('127.0.0.1',port,timeout=3);k.request('GET','/health',headers={'Authorization':'Bearer '+key});gut=k.getresponse().status==200;k.close()
                         if gut:s.innen,s.key,s.kontext,s.modell=port,key,kontext,m;zeilen.clear();zeilen.append(None);return
                     except OSError:pass
                     time.sleep(.15)
-                s.toete()
+                zulang=p.poll() is None;s.toete()
                 if s.halt:raise Fehler('Der Start wurde abgebrochen.')
+                if zulang:raise Fehler('Das Modell war nach %d Minuten noch nicht geladen. Liegt es auf einer langsamen Festplatte?'%max(1,round(frist/60)))
                 lesen.join(1);grund=' '.join(z for z in zeilen if z and re.search('error|fail|memory|unable',z,re.I))[-300:]
             raise Fehler('Die KI startet nicht. '+(grund or 'Vielleicht ist die Grafikkarte noch belegt.'))
     def ablauf(s,p,zeilen):

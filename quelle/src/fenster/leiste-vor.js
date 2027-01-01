@@ -1,0 +1,1 @@
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('pilot',{zeige:n=>ipcRenderer.send('zeige',n),neustart:()=>ipcRenderer.send('neustart'),update:f=>ipcRenderer.on('update',(e,v)=>f(v)),wenn:f=>ipcRenderer.on('jetzt',(e,n)=>f(n))})

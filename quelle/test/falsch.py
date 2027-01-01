@@ -1,0 +1,40 @@
+"""Nachgeahmtes LM Studio und nachgeahmte Werkstatt für die Tests."""
+import json,sys,time,threading
+from http.server import *
+S=dict(geladen=0,anfragen=[],werk=[],weg=False)
+def antwort(ms,mt):
+    f=ms[-1]['content'];f=f if isinstance(f,str) else f[0]['text']
+    if 'Titel aus' in f:return 'Flugspiel bauen','stop'
+    if 'unterbrochen' in f:return 'Zeile 40\nZeile 41\nZeile 42 Ende.','stop'
+    if 'lang' in f:return '\n'.join('Zeile '+str(i) for i in range(41)),'length'
+    if 'kreis' in f:return 'Das hier ist immer wieder derselbe Satz, ganz ohne Ende. '*200,'stop'
+    if 'Kaputt' in f:return 'Hier:\n```html datei=kaputt.html\n<!doctype html><body><h1>Kaputt</h1><script>\nlet a=1\ngibtsnicht()\n</script></body>\n```','stop'
+    if 'rot' in f:return 'Jetzt rot.\n```aenderung datei=spiel.html\n<<<<<<< SEARCH\n  background:blue\n=======\n  background:red\n>>>>>>> REPLACE\n```','stop'
+    if 'passt nicht' in f:return '```aenderung datei=spiel.html\n<<<<<<< SEARCH\ngibt es nicht\n=======\nx\n>>>>>>> REPLACE\n```','stop'
+    if 'Spiel' in f:return 'Hier ist dein Spiel.\n\n```html datei=spiel.html\n<!doctype html><html><style>\nbody{margin:0;color:#fff;font:30px sans-serif;\n  background:blue\n}</style><body>Flugspiel\n<script>localStorage.setItem("a",1);fetch("http://127.0.0.1:8132/api/chats").then(r=>document.title="LECK").catch(()=>0)</script></body></html>\n```\nViel Spaß!','stop'
+    return '## Überschrift\nDas ist **fett** mit `code`.\n\n- eins\n- zwei\n  - innen\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```cpp\nvoid setup(){}\n```\n<img src=x onerror=alert(1)> SYS:'+str('Pro Micro' in ms[0]['content'])+' N:'+str(len(ms)),'stop'
+class H(BaseHTTPRequestHandler):
+    def log_message(s,*a):pass
+    def j(s,x,c=200):
+        b=json.dumps(x).encode();s.send_response(c);s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
+    def do_GET(s):
+        if s.path=='/S':return s.j(S)
+        if s.path=='/app/stand':return s.j(dict(aktiv=False,phase=''))
+        s.j(dict(models=[dict(type='llm',key='qwen/qwen4-35b-a3b',display_name='Qwen 4',capabilities=dict(vision=True,reasoning=dict(allowed_options=['off','low','high'])),loaded_instances=[dict(id='q',config=dict(context_length=S['geladen']))] if S['geladen'] else [])]))
+    def do_POST(s):
+        b=json.loads(s.rfile.read(int(s.headers['Content-Length'])) or b'{}')
+        if s.path.startswith('/app/'):S['werk'].append(s.path[5:]+':'+b['grund']+':'+s.headers.get('X-Werkstatt',''));return s.j({})
+        if s.path=='/setz':S.update(b);return s.j({})
+        if s.path.endswith('/unload'):S['geladen']=0;return s.j({})
+        if s.path.endswith('/load'):time.sleep(.5);S['geladen']=b['context_length'];return s.j({})
+        S['anfragen'].append(b);t,g=antwort(b['messages'],b['max_tokens']);s.send_response(200);s.end_headers()
+        def w(x):s.wfile.write(b'data: '+json.dumps(x).encode()+b'\n\n');s.wfile.flush()
+        try:
+            if b['reasoning_effort']!='none':
+                for x in ('Ich ','überlege.'):w(dict(choices=[dict(delta=dict(reasoning_content=x))]));time.sleep(.1)
+            langsam='langsam' in str(b['messages'][-1]['content'])
+            for i in range(0,len(t),9):w(dict(choices=[dict(delta=dict(content=t[i:i+9]))]));time.sleep(.3 if langsam else .004)
+            w(dict(choices=[dict(delta={},finish_reason=g)]));w(dict(choices=[],usage=dict(prompt_tokens=100,completion_tokens=50)));s.wfile.write(b'data: [DONE]\n\n')
+        except OSError:S['anfragen'][-1]['abbruch']=True
+class T(ThreadingHTTPServer):daemon_threads=True
+T(('127.0.0.1',int(sys.argv[1])),H).serve_forever()

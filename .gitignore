@@ -1,0 +1,5 @@
+*.key
+*.AppImage
+node_modules/
+bau/
+__pycache__/

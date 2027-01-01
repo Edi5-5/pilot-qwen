@@ -1,0 +1,133 @@
+"""Pilot Qwen | Suche im Internet, nur wenn der Schalter im Chat an ist. Genannte Seiten werden direkt gelesen.
+Hinaus gehen nur die Suchwörter und die Adresse der Seite. Adressen im eigenen Netz sind gesperrt."""
+import html, http.client, ipaddress, json, re, socket, ssl, threading, time, urllib.parse
+VOLL=0.0                                                              # bis dahin nimmt der Suchdienst ohne Schlüssel nichts an
+class Voll(OSError):pass
+KOPF={'User-Agent':'Mozilla/5.0 (compatible; Pilot-Qwen/1.1)','Accept-Language':'de,en;q=0.6','Accept-Encoding':'identity'}
+SEITE=re.compile(r'(?:https?://)?((?:[a-z0-9äöüß](?:[a-z0-9äöüß-]{0,61}[a-z0-9äöüß])?\.)+(?:de|com|org|net|eu|at|ch|info|io|cc|tv|gg|dev|news|wiki))(/[^\s<>"\')\]]*)?(?![\w.@-]*[\w@])',re.I)
+def hole(url,body=None,spruenge=4,grenze=4_000_000,kopf=None):
+    """Verbindet sich mit genau der geprüften Adresse, auch nach Weiterleitungen."""
+    try:u=urllib.parse.urlsplit(url);name=(u.hostname or '').encode('idna').decode();tor=u.port
+    except (ValueError,UnicodeError):raise OSError('Ungültige Adresse')
+    if u.scheme!='https' or not name or tor not in (None,443):raise OSError('Nur https-Seiten')
+    ips=list(dict.fromkeys(a[4][0] for a in socket.getaddrinfo(name,443,type=socket.SOCK_STREAM) if ipaddress.ip_address(a[4][0].split('%')[0]).is_global))
+    if not ips:raise OSError('Gesperrte Adresse')
+    for n,ip in enumerate(ips[:3]):
+        try:s=socket.create_connection((ip,443),6);break
+        except OSError:
+            if n==len(ips[:3])-1:raise
+    k=http.client.HTTPSConnection(name,443,timeout=12)
+    try:
+        s.settimeout(12);k.sock=ssl.create_default_context().wrap_socket(s,server_hostname=name);pfad=urllib.parse.quote(u.path or '/',safe="/%:@!$&'()*+,;=~-._")+('?'+urllib.parse.quote(u.query,safe="/%:@!$&'()*+,;=~-._?") if u.query else '')
+        k.request('POST' if body else 'GET',pfad,body,dict(KOPF,**(kopf or {})));r=k.getresponse()
+        if r.status in (301,302,303,307,308) and spruenge:
+            z=urllib.parse.urljoin(url,r.getheader('Location',''));return hole('https://'+z[7:] if z.startswith('http://') else z,None,spruenge-1,grenze)
+        if r.status in (429,432,433):w=r.getheader('Retry-After') or '';raise Voll(w if w.isdigit() else '600')
+        if r.status!=200:raise OSError('Antwort '+str(r.status))
+        if not re.match(r'text/|application/([\w.+-]*xml|json)',r.getheader('Content-Type','')):raise OSError('Keine Textseite')
+        b=r.read(grenze);m=re.search(rb'(?:charset|encoding)=["\']?([\w-]+)',b[:1500])
+        try:return b.decode(r.headers.get_content_charset() or (m[1].decode() if m else 'utf8'),'replace')
+        except LookupError:return b.decode('utf8','replace')
+    except http.client.HTTPException as ex:raise OSError(str(ex) or 'Abgebrochen')
+    finally:k.close();s.close()
+def klar(t):
+    t=re.sub(r'(?is)<!--.*?-->',' ',t);t=re.sub(r'(?is)<(script|style|nav|footer|form|svg|noscript|aside|template|iframe|button|select)\b.*?</\1\s*>',' ',t)
+    t=re.sub(r'(?i)<h[1-3]\b[^>]*>|<(?:span|div|p)\b[^>]*class="[^"]*(?:headline|schlagzeile)\b[^"]*"[^>]*>','\n# ',t);t=re.sub(r'(?i)<(br|/p|/li|/h\d|/tr|/div|/article|/section|/a)\b[^>]*>','\n',t);t=html.unescape(re.sub(r'<[^>]+>',' ',t));out=[]
+    for z in t.split('\n'):
+        z=re.sub(r'\s+',' ',z).strip()
+        if z.strip('# ·|-–') and (not out or z!=out[-1]):out.append(z)
+    return re.sub(r'(?m)^(?:# ?)+','# ',re.sub(r'(?m)^#\n(?=\S)','# ','\n'.join(out)))
+def feed(t):
+    """RSS oder Atom: [(Titel, Adresse, Text, Zeit)]"""
+    def feld(x,*n):
+        for k in n:
+            m=re.search(r'<'+k+r'\b[^>]*>(.*?)</'+k+'>',x,re.S)
+            if m:return klar(html.unescape(re.sub(r'<!\[CDATA\[(.*?)\]\]>',lambda m:html.escape(m[1],False),m[1],flags=re.S))).replace('\n',' ').strip('# ')
+        return ''
+    out=[]
+    for x in re.findall(r'<(?:item|entry)\b.*?</(?:item|entry)>',t,re.S)[:30]:
+        l=feld(x,'link') or (re.search(r'<link\b[^>]*href="([^"]+)"',x) or ['',''])[1];out.append((feld(x,'title'),html.unescape(l).strip(),feld(x,'description','summary')[:400],feld(x,'pubDate','updated','published')))
+    return [x for x in out if x[0]]
+ist_feed=lambda t:bool(re.match(r'\s*(<\?xml[^>]*>\s*)?(<\?[^>]*>\s*|<!--.*?-->\s*)*<(rss|feed|rdf:RDF)\b',t,re.S))
+def lesen(url):
+    """Eine Seite als Text. Hat eine Startseite einen Nachrichten-Feed, kommen dessen Meldungen zuerst dazu."""
+    t=hole(url)
+    if ist_feed(t):return '\n'.join('# '+a+(' ('+z+')' if z else '')+('\n'+d if d else '') for a,l,d,z in feed(t))[:7000]
+    x=klar(t);teil=urllib.parse.urlsplit(url)
+    if teil.path in ('','/'):
+        y='\n'.join(z for z in x.split('\n') if len(z)>27);x=y if len(y)>600 else x
+        m=next((m for m in re.findall(r'<link\b[^>]*>',t[:200_000]) if re.search(r'application/(rss|atom)\+xml',m)),'');h=re.search(r'href="([^"]+)"',m)
+        if h:
+            try:
+                f=feed(hole(urllib.parse.urljoin(url,html.unescape(h[1]))))[:12]
+                if f:x=x[:5000]+'\n\nNeueste Meldungen aus dem Feed der Seite:\n'+'\n'.join('- '+a+(' ('+z+')' if z else '') for a,l,d,z in f)
+            except OSError:pass
+    return x[:7500]
+def genannt(text):
+    """Adressen, die in der Frage stehen."""
+    out=[]
+    for m in SEITE.finditer(text):
+        if m.start() and text[m.start()-1] in '@./':continue
+        u='https://'+m[1].lower()+(m[2] or '/').rstrip('.,;:!?')
+        if u not in out:out.append(u)
+    return out[:2]
+def tavily(worte,schluessel='',neu=False):
+    """Suchdienst für Programme. Geht ohne Konto mit begrenzter Menge, mit kostenlosem Schlüssel öfter."""
+    global VOLL
+    if not schluessel and time.time()<VOLL:raise Voll()
+    b=dict(query=worte,max_results=5,search_depth='basic',topic='news' if neu else 'general')
+    if not neu:b['country']='germany'
+    k={'Content-Type':'application/json','User-Agent':'Pilot-Qwen'};k.update({'Authorization':'Bearer '+schluessel} if schluessel else {'X-Tavily-Access-Mode':'keyless'})
+    try:x=json.loads(hole('https://api.tavily.com/search',json.dumps(b).encode(),kopf=k))
+    except Voll as ex:
+        if not schluessel:VOLL=time.time()+min(int(str(ex) or 600),86400)
+        raise
+    l=x.get('results') if isinstance(x,dict) else None
+    return [dict(titel=str(r.get('title') or r['url'])[:120],url=str(r['url']),kurz=(str(r.get('published_date') or '')+' '+str(r.get('content') or '')).strip()[:1500]) for r in l or [] if isinstance(r,dict) and r.get('url')]
+def nachrichten(worte):
+    """Öffentlicher Nachrichten-Feed. Der Verweis führt über Bing, die echte Adresse steht im Parameter url."""
+    out=[]
+    for a,l,d,z in feed(hole('https://www.bing.com/news/search?'+urllib.parse.urlencode(dict(format='rss',setlang='de',cc='de',q=worte))))[:8]:
+        q=urllib.parse.parse_qs(urllib.parse.urlsplit(l).query).get('url');l=q[0] if q else l
+        out.append(dict(titel=a[:120],url='https://'+l[7:] if l.startswith('http://') else l,kurz=(z+' '+d).strip()))
+    return out
+def wikipedia(worte):
+    l=[];ws=sorted(re.findall(r'\w{4,}',worte),key=len,reverse=True)
+    for q in [worte]+([' OR '.join(ws[:4])] if len(ws)>1 else []):
+        x=json.loads(hole('https://de.wikipedia.org/w/api.php?'+urllib.parse.urlencode(dict(action='query',list='search',srsearch=q,srlimit=3,format='json'))));l=x.get('query',{}).get('search',[])
+        if l:break
+    return [dict(titel=r['title'],url='https://de.wikipedia.org/wiki/'+urllib.parse.quote(r['title'].replace(' ','_')),kurz='') for r in l]
+def passt(x,worte):
+    """Manche Suchen liefern Unsinn. Mindestens ein Suchwort muss vorkommen."""
+    w=[y.lower() for y in re.findall(r'\w{4,}',worte)];return not w or any(y in (x['titel']+' '+x['kurz']+' '+x['url']).lower() for y in w)
+def auszug(t,worte):
+    w=[y.lower() for y in re.findall(r'\w{4,}',worte)];zs=[z for z in t.split('\n') if len(z)>25];n=sorted(sorted(range(len(zs)),key=lambda i:-sum(y in zs[i].lower() for y in w)*min(len(zs[i]),300))[:36]);return '\n'.join(zs[i][:600] for i in n)[:3400]
+def parallel(l,f):
+    out=[None]*len(l)
+    def eins(i):
+        try:out[i]=f(l[i])
+        except (OSError,ValueError):pass
+    ts=[threading.Thread(target=eins,args=(i,),daemon=True) for i in range(len(l))]
+    for t in ts:t.start()
+    for t in ts:t.join(25)
+    return out
+def suche(worte,seiten=(),schluessel='',neu=False):
+    """Liefert ([{titel,url,text}], Hinweis)."""
+    out=[];hinweis='';gelesen=parallel(list(seiten),lesen)
+    for u,t in zip(seiten,gelesen):
+        if t and len(t)>120:out.append(dict(titel=urllib.parse.urlsplit(u).hostname.removeprefix('www.')+(urllib.parse.urlsplit(u).path.rstrip('/')[:50]),url=u,text=t))
+        else:hinweis='Die Seite '+urllib.parse.urlsplit(u).hostname+' ließ sich nicht lesen.'
+    if out or not worte:return out,hinweis
+    l=[];voll=False
+    for f in (lambda:tavily(worte,schluessel,neu),)+((lambda:nachrichten(worte),lambda:wikipedia(worte)) if neu else (lambda:wikipedia(worte),lambda:nachrichten(worte))):
+        try:l=[x for x in f() if x['url'].startswith('https://') and passt(x,worte)]
+        except Voll:l=[];voll=True
+        except (OSError,ValueError,KeyError,TypeError):l=[]
+        if l:break
+    if voll:hinweis='Der Suchdienst nimmt gerade nichts mehr an'+('.' if schluessel else '. Mit einem kostenlosen Schlüssel von tavily.com (Einstellungen, Internetsuche) findet Qwen viel mehr.')+(' Diesmal kommen die Treffer nur aus Nachrichten oder Wikipedia.' if l else '')
+    if not l:return [],hinweis or 'Im Internet wurde dazu nichts gefunden.'
+    l=l[:5]
+    for x,t in zip(l,parallel([x['url'] for x in l],lambda u:klar(hole(u)))):
+        t=auszug(t or '',worte) if t else '';t=(x['kurz']+'\n'+t).strip()
+        if len(t)>80:out.append(dict(titel=x['titel'],url=x['url'],text=t))
+    return out[:4],hinweis

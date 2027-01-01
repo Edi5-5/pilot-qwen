@@ -83,8 +83,9 @@ let folgt='';async function folgen(r){
   if(neu!==text){text=neu;if(Date.now()-malt>text.length/40){malt=Date.now();n._t.replaceChildren(...zeichne(text))}}if(u)$('innen').scrollTop=1e9
   await new Promise(f=>setTimeout(f,250))}}catch{await new Promise(f=>setTimeout(f,1500))}
  folgt='';if(C?.id===r.chat){const alt=C.staende.length;await mit(frisch)();const n=C?.staende.filter(s=>s.passt).at(-1);if(n&&C.staende.length>alt&&innerWidth>900)zeige(n.id)}neuliste().catch(()=>{})}
-async function sende(t){
- if(lauf){return}const text=t??$('frage').value;if(!text.trim()&&!anhang.length)return
+let sendet=false;async function sende(t){
+ if(lauf||sendet){return}const text=t??$('frage').value;if(!text.trim()&&!anhang.length)return
+ if(window.schirmbild){sendet=true;try{await schirmbild()}catch(e){kurz(e.message);return}finally{sendet=false}}
  const r=await mit(tu)('senden',{chat:C?.id,text,dateien:anhang.map(d=>d.id),denken:$('denken').value,netz:netzan()&&!HEFT,statt:statt||undefined,projekt:C?undefined:$('projekt')._wahl});if(!r)return
  if(t==null){$('frage').value='';hoch()}anhang=[];anhaenge();statt='';C=await hol('/api/chat?id='+r.chat);HEFT||merke('chat',C.id);male(true);neuliste()}
 function knopf(){const b=$('los');b.replaceChildren(bild(lauf?'halt':'los'));b.setAttribute('aria-label',lauf?'Anhalten':'Abschicken')}

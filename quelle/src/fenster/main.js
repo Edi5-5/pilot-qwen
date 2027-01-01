@@ -1,6 +1,6 @@
 'use strict'
 /* Pilot Qwen | App-Fenster: oben die Leiste, darunter Chat oder Werkstatt. Der Dienst dahinter läuft nur auf diesem Rechner. */
-const {app,BrowserWindow,WebContentsView,Menu,session,shell,ipcMain}=require('electron'),{spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path')
+const {app,BrowserWindow,WebContentsView,Menu,session,shell,ipcMain,desktopCapturer}=require('electron'),{spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path')
 const PORT=process.env.PILOT_PORT||'8132',CHAT='http://127.0.0.1:'+PORT,WERK=process.env.PILOT_WERKSTATT_SEITE||'http://127.0.0.1:8130',S=global.pilotStart,V=S.version,HOCH=46
 const ABLAGE=path.join(os.homedir(),'.local','share','Pilot-Qwen'),PROGRAMM=path.join(ABLAGE,'programm',V),QUELLE=path.join(__dirname,'dienst'),APPDATEI=process.env.APPIMAGE||''
 app.commandLine.appendSwitch('disable-component-update');if(app.setDesktopName)app.setDesktopName('pilot-qwen.desktop')
@@ -28,6 +28,7 @@ const eigen=(u,basis)=>{try{return new URL(u).origin===new URL(basis).origin}cat
 function ansicht(basis,nochmal){
  const v=new WebContentsView({webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,spellcheck:false,backgroundThrottling:false}}),w=v.webContents;v.setBackgroundColor('#f4f4ef');F.contentView.addChildView(v)
  w.setWindowOpenHandler(({url})=>{if(eigen(url,CHAT)&&new URL(url).pathname==='/pilot'){pilot();return{action:'deny'}}
+  if(w===chat?.webContents&&eigen(url,CHAT)&&['/beiseite','/zurueck'].includes(new URL(url).pathname)){if(url.endsWith('/beiseite'))F.minimize();else{F.restore();F.show();F.focus()}return{action:'deny'}}
   try{const u=new URL(url);if(['127.0.0.1','localhost'].includes(u.hostname)&&['8130','8131'].includes(u.port))return{action:'allow',overrideBrowserWindowOptions:{autoHideMenuBar:true,width:1100,height:760,webPreferences:{sandbox:true,contextIsolation:true}}}}catch{}
   draussen(url);return{action:'deny'}})
  w.on('will-navigate',e=>{if(e.url.startsWith('pilot://noch-einmal')){e.preventDefault();nochmal()}else if(!eigen(e.url,basis)){e.preventDefault();draussen(e.url)}})
@@ -67,7 +68,9 @@ const MASS=()=>path.join(app.getPath('userData'),'fenster.json')
  app.whenReady().then(async()=>{
   Menu.setApplicationMenu(null);const s=session.defaultSession,darf=new Set(['clipboard-sanitized-write','fullscreen','pointerLock']);s.setSpellCheckerEnabled(false);/* Das Mikrofon bekommt nur die Chat-Seite selbst, nie eine Vorschau von Qwen. Die Kamera bekommt niemand. */
   const ton=(w,was,d)=>was==='media'&&!!chat&&w===chat.webContents&&d.isMainFrame!==false&&eigen(d.securityOrigin||d.requestingUrl||'',CHAT)&&(d.mediaTypes?d.mediaTypes.every(x=>x==='audio'):d.mediaType==='audio')
-  s.setPermissionRequestHandler((w,was,ok,d)=>ok(darf.has(was)||ton(w,was,d||{})));s.setPermissionCheckHandler((w,was,o,d)=>darf.has(was)||ton(w,was,{...d,securityOrigin:d?.securityOrigin||o}))
+  s.setPermissionRequestHandler((w,was,ok,d)=>ok(darf.has(was)||ton(w,was,d||{})||was==='display-capture'&&w===chat?.webContents&&d?.isMainFrame!==false&&eigen(w.getURL(),CHAT)));s.setPermissionCheckHandler((w,was,o,d)=>darf.has(was)||ton(w,was,{...d,securityOrigin:d?.securityOrigin||o}))
+  /* Bildschirm zeigen: nur die Chat-Seite, nur nach einem Klick. Unter Wayland fragt KDE selbst, welcher Bildschirm, welches Fenster oder welcher Bereich es sein soll. */
+  s.setDisplayMediaRequestHandler(async(q,ok)=>{const gut=chat&&q.frame===chat.webContents.mainFrame&&q.userGesture!==false&&eigen(q.securityOrigin||'',CHAT)&&!q.audioRequested;let l=[];if(gut)try{l=await desktopCapturer.getSources({types:process.env.XDG_SESSION_TYPE==='wayland'||process.env.WAYLAND_DISPLAY?['screen','window']:['screen'],thumbnailSize:{width:0,height:0}})}catch{};try{ok(l[0]?{video:l[0]}:{})}catch{}})
   let m={};try{m=JSON.parse(fs.readFileSync(MASS(),'utf8'))}catch{}
   F=new BrowserWindow({width:Math.max(760,m.width||1360),height:Math.max(560,m.height||880),minWidth:640,minHeight:480,title:'Pilot Qwen',icon:path.join(__dirname,'icon.png'),backgroundColor:'#0c2721',autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,preload:path.join(__dirname,'leiste-vor.js')}});if(m.voll)F.maximize()
   F.webContents.setWindowOpenHandler(()=>({action:'deny'}));F.webContents.on('will-navigate',e=>e.preventDefault());tasten(F.webContents)

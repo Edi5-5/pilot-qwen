@@ -3,7 +3,7 @@
 {
 const SYMBOL='M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',knopf=$('mikro'),feld=$('frage'),leiste=$('hoert'),uhr=leiste.querySelector('span'),stift=leiste.querySelector('canvas').getContext('2d')
 const zeichne=an=>{const s=bild(an?'halt':'los');if(!an)s.firstChild.setAttribute('d',SYMBOL);knopf.replaceChildren(s);knopf.setAttribute('aria-pressed',an);knopf.setAttribute('aria-label',an?'Einsprechen beenden':'Einsprechen')};zeichne(false)
-let A=null,schluss=null
+let A=null,schluss=null,letzte=null
 /* Beim ersten Mal wird die Spracherkennung geladen */
 async function bereit(){
  const s=(await hol('/api/stand')).sprache;if(s.bereit)return true
@@ -39,7 +39,7 @@ function schreibe(a){
  a.offen++;a.kette=a.kette.then(()=>a.verworfen?'':schicke(p)).then(x=>{if(!a.verworfen)setze(x)}).catch(e=>{if(!a.verworfen)kurz(e.message)}).finally(()=>a.offen--)
 }
 function aus(weg){
- const a=A;if(!a||a.startet)return schluss||Promise.resolve();A=null;a.verworfen=!!weg;if(!weg)schreibe(a);a.strom.getTracks().forEach(t=>t.stop());a.k.close();zeichne(false)
+ const a=A;if(!a||a.startet)return schluss||Promise.resolve();A=null;letzte=a;a.verworfen=!!weg;if(!weg)schreibe(a);a.strom.getTracks().forEach(t=>t.stop());a.k.close();zeichne(false)
  if(weg){leiste.hidden=true;return Promise.resolve()}
  uhr.textContent='Schreibt auf …';schluss=a.kette.finally(()=>{schluss=null;leiste.hidden=true;if(!AMHANDY)feld.focus()});return schluss
 }
@@ -50,6 +50,8 @@ addEventListener('pagehide',()=>aus(true));document.addEventListener('visibility
 /* Wer während der Aufnahme abschickt, bekommt den letzten Satz noch mit */
 const erst=e=>{if(!A&&!schluss||A?.startet)return;e.preventDefault();e.stopImmediatePropagation();aus().then(()=>$('los').click())}
 $('los').addEventListener('click',erst,true);feld.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!AMHANDY)erst(e)},true)
+/* Wechselt das Berichtsheft auf oder zu, darf nichts Gesprochenes auf die andere Seite geraten */
+window.heftstopp=()=>{if(letzte)letzte.verworfen=true;aus(true);stumm()}
 /* ---------- Vorlesen ---------- */
 let V=null;function stumm(){const v=V;V=null;if(v){v.ton?.pause();v.knopf.textContent='Vorlesen'}}
 const stuecke=t=>{const out=[];let z='';for(const s of t.replace(/```[\s\S]*?(```|$)/g,'\nHier steht Code.\n').split(/(?<=[.!?:])\s+|\n+/)){const x=s.trim();if(!/[\p{L}\d]/u.test(x))continue;if(z&&(z+x).length>(out.length?260:90)){out.push(z);z=''}z+=(z?' ':'')+x+(/[.!?:,;]$/.test(x)?'':'.')}if(z)out.push(z);return out.flatMap(s=>s.match(/[\s\S]{1,1200}/g))}

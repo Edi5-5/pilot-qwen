@@ -28,6 +28,7 @@ class H(BaseHTTPRequestHandler):
         if s.path=='/setz':S.update(b);return s.j({})
         if s.path.endswith('/unload'):S['geladen']=0;return s.j({})
         if s.path.endswith('/load'):time.sleep(.5);S['geladen']=b['context_length'];return s.j({})
+        if S.get('log'):open(S['log'],'a').write(json.dumps(b,ensure_ascii=False)+'\n')
         S['anfragen'].append(b);t,g=antwort(b['messages'],b['max_tokens']);s.send_response(200);s.end_headers()
         def w(x):s.wfile.write(b'data: '+json.dumps(x).encode()+b'\n\n');s.wfile.flush()
         try:

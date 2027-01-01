@@ -7,4 +7,6 @@ Eine App für Linux, mit der du ein eigenes Qwen in LM Studio benutzt. Alles lä
 
 Einsprechen und Vorlesen laufen auf dem eigenen PC. Die App lädt dafür nach einem Klick sherpa-onnx (Apache 2), Parakeet TDT 0.6b v3 von NVIDIA (CC BY 4.0), die Piper-Stimme Thorsten (CC0) und espeak-ng aus piper-tts (GPL 3) von deren Anbietern.
 
+Der Bereich „Berichtsheft“ liegt nur verschlüsselt auf der Platte (AES-256-GCM, Schlüssel aus dem Passwort über scrypt, `quelle/src/dienst/tresor.py`). Ohne Passwort gibt es keinen Weg zurück.
+
 Chats und Einstellungen bleiben auf dem PC und gehören nicht in dieses Verzeichnis.

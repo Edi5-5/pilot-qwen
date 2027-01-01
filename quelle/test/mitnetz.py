@@ -17,4 +17,7 @@ def hole(url,body=None,spruenge=4,grenze=0,kopf=None):
     if url=='https://spiel.example.com/news/winter-sale':return '<title>Winter Sale</title>'+'<p>Im Winter Sale gibt es 50 Prozent Rabatt auf alle Flugzeuge bis zum 11. Januar.</p><p>Premium Konten sind 35 Prozent billiger im Sale.</p>'
     raise OSError('weg')
 netz.hole=hole
+import os,tresor
+tresor.claude_da=lambda:os.path.exists(os.environ.get('PILOT_TESTCLAUDE','/gibtsnicht'))    # im Testrechner läuft Claude immer
+if os.environ.get('PILOT_TESTPAUSE'):tresor.PAUSE=float(os.environ['PILOT_TESTPAUSE'])
 sys.argv=[str(Q/'dienst.py')];runpy.run_path(str(Q/'dienst.py'),run_name='__main__')

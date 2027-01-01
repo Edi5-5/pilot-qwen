@@ -45,4 +45,4 @@ class H(BaseHTTPRequestHandler):
             w(dict(choices=[dict(delta={},finish_reason=g)]));w(dict(choices=[],usage=dict(prompt_tokens=100,completion_tokens=50)));s.wfile.write(b'data: [DONE]\n\n')
         except OSError:S['anfragen'][-1]['abbruch']=True
 class T(ThreadingHTTPServer):daemon_threads=True
-T(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
+if __name__=='__main__':T(('127.0.0.1',int(sys.argv[1])),H).serve_forever()

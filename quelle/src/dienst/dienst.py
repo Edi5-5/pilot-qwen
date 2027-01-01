@@ -1,12 +1,12 @@
-"""Pilot Qwen | Dienst hinter der App: Chats, Vorschau, LM Studio, Spielmodus. Nur 127.0.0.1, nur Python-Standardbibliothek.
+"""Pilot Qwen | Dienst hinter der App: Chats, Vorschau, KI, Spielmodus. Nur 127.0.0.1, nur Python-Standardbibliothek.
 Aufruf: python3 -I -B dienst.py   (Umgebung: PILOT_PORT, PILOT_DATEN, PILOT_LM, PILOT_WERKSTATT, PILOT_WERKORDNER für Tests)"""
 import difflib,base64, http.client, json, os, re, secrets, shutil, signal, socket, subprocess as sp, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
-import archiv, handy, netz, papier, spiel, sprache, staende, tresor
-VERSION=os.environ.get('PILOT_VERSION') or '1.8.0'
+import archiv, handy, ki, netz, papier, spiel, sprache, staende, tresor
+VERSION=os.environ.get('PILOT_VERSION') or '1.9.0'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')
@@ -23,7 +23,7 @@ LM=os.environ.get('PILOT_LM','127.0.0.1:1234');WERK=os.environ.get('PILOT_WERKST
 WERKORDNER=Path(os.environ.get('PILOT_WERKORDNER') or next(iter(sorted((Path.home()/'Dokumente').glob('*/Qwen-Werkstatt'))),Path.home()/'Dokumente/Qwen-Werkstatt'))
 LMORDNER=[Path(os.environ['PILOT_LMORDNER'])] if os.environ.get('PILOT_LMORDNER') else None
 KEY=secrets.token_urlsafe(24);ID=re.compile(r'^[a-f0-9]{12}$')
-VORGABE=dict(kontext=32768,modell='',spielmodus=True,nie=[],denken='low',anweisung='',archiv='',archiv_tage=30,suchschluessel='',handy=False)
+VORGABE=dict(kontext=32768,modell='',spielmodus=True,selbststart=True,nie=[],denken='low',anweisung='',archiv='',archiv_tage=30,suchschluessel='',handy=False)
 SPERRE=threading.RLock()
 class Nein(Exception):pass            # Meldung für die Anzeige
 class Halt(Exception):pass            # angehalten
@@ -165,10 +165,19 @@ def waehle(modelle):
             if p(m):return m
     return l[0] if l else None
 def nachsehen():
-    try:l=frag(LM,'GET','/api/v1/models',zeit=4).get('models',[])
+    try:l=frag(lmort(),'GET','/api/v1/models',zeit=4).get('models',[])
     except (Weg,Nein):QWEN.update(da=False,geladen=False,kontext=0,instanz='',gesehen=time.time());return QWEN
     m=waehle(l);i=(m.get('loaded_instances') or [None])[0] if m else None;cap=(m or {}).get('capabilities') or {}
     QWEN.update(da=True,geladen=bool(i),kontext=((i or {}).get('config') or {}).get('context_length') or 0,instanz=(i or {}).get('id',''),modell=m['key'] if m else '',name=(m or {}).get('display_name') or (m or {}).get('key',''),bilder=bool(cap.get('vision')),denken=(cap.get('reasoning') or {}).get('allowed_options') or [],gesehen=time.time());return QWEN
+MOTOR=ki.Motor(NORMAL.parent/'ki',lambda ex:protokoll(ex),int(os.environ.get('PILOT_KIPORT','8134')),[Path(os.environ['PILOT_MODELLE'])] if os.environ.get('PILOT_MODELLE') else None) if os.environ.get('PILOT_MODELLE') or not os.environ.get('PILOT_LM') else None
+def eigen():return bool(MOTOR and MOTOR.da())
+def lmort():return '127.0.0.1:'+str(MOTOR.port) if eigen() else LM    # solange der eigene Motor nicht eingerichtet ist, geht es über LM Studio weiter
+def lmstudio_raeumen():
+    """Hält LM Studio das Modell noch auf der Karte, gibt es dort erst Platz."""
+    try:
+        for m in frag(LM,'GET','/api/v1/models',zeit=3).get('models',[]):
+            for i in m.get('loaded_instances') or []:frag(LM,'POST','/api/v1/models/unload',dict(instance_id=i['id']),60)
+    except (Weg,Nein):pass
 UMBAU=threading.Lock()
 def lms():return shutil.which('lms') or next((str(p) for p in (Path.home()/'.lmstudio/bin/lms',Path.home()/'.cache/lm-studio/bin/lms') if p.exists()),'')
 def qwen_an(neu=False):
@@ -178,15 +187,17 @@ def qwen_an(neu=False):
         if q['da'] and q['geladen'] and not neu:return
         QWEN.update(zustand='startet',fehler='')
         try:
-            if not q['da']:
+            if eigen():
+                if not q['geladen']:lmstudio_raeumen()
+            elif not q['da']:
                 if lms():sp.run([lms(),'server','start'],stdin=sp.DEVNULL,capture_output=True,timeout=40)
                 for _ in range(20):
                     if nachsehen()['da']:break
                     time.sleep(1)
-                else:raise Nein('LM Studio ist nicht erreichbar. Öffne LM Studio und schalte dort den Server ein.')
-            if not QWEN['modell']:raise Nein('In LM Studio ist kein Modell vorhanden.')
-            if QWEN['geladen'] and neu:frag(LM,'POST','/api/v1/models/unload',dict(instance_id=QWEN['instanz']),120)
-            if neu or not QWEN['geladen']:frag(LM,'POST','/api/v1/models/load',dict(model=QWEN['modell'],context_length=einst()['kontext']),600)
+                else:raise Nein('Die KI ist noch nicht eingerichtet, und LM Studio antwortet nicht.' if MOTOR else 'LM Studio ist nicht erreichbar.')
+            if not QWEN['modell']:raise Nein('Auf diesem PC ist kein Modell vorhanden.')
+            if QWEN['geladen'] and neu:frag(lmort(),'POST','/api/v1/models/unload',dict(instance_id=QWEN['instanz']),120)
+            if neu or not QWEN['geladen']:frag(lmort(),'POST','/api/v1/models/load',dict(model=QWEN['modell'],context_length=einst()['kontext']),600)
             nachsehen()
         except (Nein,Weg,sp.SubprocessError,OSError) as ex:QWEN['fehler']='Qwen ließ sich nicht starten: '+str(ex)[:300];raise Nein(QWEN['fehler'])
         finally:QWEN['zustand']=''
@@ -195,8 +206,8 @@ def qwen_aus():
         q=nachsehen()
         if q['geladen']:
             QWEN['zustand']='geht aus'
-            try:frag(LM,'POST','/api/v1/models/unload',dict(instance_id=q['instanz']),120)
-            except Weg as ex:raise Nein('LM Studio antwortet nicht: '+str(ex))
+            try:frag(lmort(),'POST','/api/v1/models/unload',dict(instance_id=q['instanz']),120)
+            except Weg as ex:raise Nein('Die KI antwortet nicht: '+str(ex))
             finally:QWEN['zustand']=''
             nachsehen()
 
@@ -215,7 +226,7 @@ def werk_start():
     if werk_da():return
     f=next((WERKORDNER/n for n in ('start-app.sh','start.sh') if (WERKORDNER/n).is_file()),None)
     if not f:raise Nein('Die Werkstatt liegt nicht in '+str(WERKORDNER)+'.')
-    log=open(NORMAL/'werkstatt-start.log','ab');PROZESS=sp.Popen(['sh',str(f)],cwd=WERKORDNER,stdin=sp.DEVNULL,stdout=log,stderr=log,start_new_session=True)
+    log=open(NORMAL/'werkstatt-start.log','ab');PROZESS=sp.Popen(['sh',str(f)],cwd=WERKORDNER,env=dict(os.environ,WERKSTATT_LM_PORT=str(MOTOR.port)) if eigen() else None,stdin=sp.DEVNULL,stdout=log,stderr=log,start_new_session=True)
 def werk_sag(was,grund):
     try:frag(WERK,'POST','/app/'+was,dict(grund=grund),3,werkkopf());return True
     except (Weg,Nein):return False
@@ -235,8 +246,10 @@ alte Zeilen, genau wie in der Datei
 neue Zeilen
 >>>>>>> REPLACE
 ```
-Ändert sich mehr als die Hälfte, schreibe die Datei ganz neu.'''
-REGELN_HEFT='''Du bist Qwen und läufst auf dem eigenen PC des Menschen, der dir schreibt. Dieser Mensch macht eine Ausbildung. Hier geht es um das Berichtsheft, die Berufsschule und die Ausbildung. Antworte auf Deutsch, in der Du-Form, kurz und verständlich. Schreibst du einen Bericht, dann nur den fertigen Text, ohne Einleitung und ohne Nachfrage am Ende. Verwende nur Tätigkeiten, Zeiten und Themen, die dir genannt wurden. Erfinde nichts dazu, und frag nach, wenn etwas Wichtiges fehlt. Die Regeln und Musterberichte unten zeigen, wie die Berichte aussehen sollen: Übernimm Aufbau, Ton und Länge, aber nie den Inhalt der Muster.'''
+Ändert sich mehr als die Hälfte, schreibe die Datei ganz neu.
+Die App speichert jede deiner Antworten auf Wunsch als PDF oder Word. Will der Mensch so eine Datei, schreibe nur ihren fertigen Inhalt mit einer Überschrift, ohne Anleitung, Code oder Hinweis, dass du keine Dateien erstellen kannst.'''
+REGELN_HEFT='''Du bist Qwen und läufst auf dem eigenen PC des Menschen, der dir schreibt. Dieser Mensch macht eine Ausbildung. Hier geht es um das Berichtsheft, die Berufsschule und die Ausbildung. Antworte auf Deutsch, in der Du-Form, kurz und verständlich. Schreibst du einen Bericht, dann nur den fertigen Text, ohne Einleitung und ohne Nachfrage am Ende. Verwende nur Tätigkeiten, Zeiten und Themen, die dir genannt wurden. Erfinde nichts dazu, und frag nach, wenn etwas Wichtiges fehlt. Die Regeln und Musterberichte unten zeigen, wie die Berichte aussehen sollen: Übernimm Aufbau, Ton und Länge, aber nie den Inhalt der Muster.
+Die App speichert jede deiner Antworten auf Wunsch als PDF oder Word. Will der Mensch so eine Datei, schreibe nur ihren fertigen Inhalt mit einer Überschrift, ohne Anleitung, Code oder Hinweis, dass du keine Dateien erstellen kannst.'''
 def muster():return lies(DATEN/'muster.json',[])
 schaetz=lambda t:int(len(t)/3.1)+4
 def vorspann(c):
@@ -314,10 +327,10 @@ class Lauf:
         """Liefert ('denken'|'text', Stück) und merkt sich Ende und Verbrauch."""
         s.grund='';b=dict(model=QWEN['instanz'] or QWEN['modell'],messages=ms,stream=True,max_tokens=most,temperature=.4,stream_options=dict(include_usage=True))
         b['reasoning_effort']={'off':'none'}.get(denken,denken)
-        s.k=verbinde(LM,900)
+        s.k=verbinde(lmort(),900)
         try:
             s.k.request('POST','/v1/chat/completions',json.dumps(b).encode(),{'Content-Type':'application/json'});r=s.k.getresponse()
-            if r.status>=400:raise Nein('LM Studio meldet: '+r.read(2000).decode('utf8','replace')[:400])
+            if r.status>=400:raise Nein('Die KI meldet: '+r.read(2000).decode('utf8','replace')[:400])
             innen=False;rest=''
             while True:
                 if s.ende:raise Halt()
@@ -328,7 +341,7 @@ class Lauf:
                 if z==b'[DONE]':break
                 try:x=json.loads(z)
                 except ValueError:continue
-                if x.get('error'):raise Nein('LM Studio meldet: '+str(x['error'])[:400])
+                if x.get('error'):raise Nein('Die KI meldet: '+str(x['error'])[:400])
                 u=x.get('usage')
                 if u:s.zaehl(u)
                 for w in x.get('choices') or []:
@@ -348,7 +361,7 @@ class Lauf:
                     if w.get('finish_reason'):s.grund=w['finish_reason']
             if rest:yield ('denken' if innen else 'text'),rest
             if s.ende:raise Halt()
-            if not s.grund:raise Weg('Verbindung zu LM Studio abgerissen')
+            if not s.grund:raise Weg('Verbindung zur KI abgerissen')
         except (OSError,http.client.HTTPException,ValueError,AttributeError) as ex:
             if s.ende:raise Halt()
             raise Weg(str(ex))
@@ -390,8 +403,8 @@ class Lauf:
             m['status']='pause' if s.spiel else 'angehalten'
             if m.get('ganz') and m['text'] and not s.spiel:m.update(status='fertig',hinweis=(s.vorher+' Angehalten. Das hier ist die letzte ganze Fassung.').strip())
         except (Nein,Weg) as ex:
-          if m.get('ganz') and m['text']:m.update(status='fertig',hinweis='Das Verbessern brach ab, weil LM Studio nicht mehr antwortete. Das hier ist die letzte ganze Fassung.')
-          else:m.update(status='fehler',fehler='LM Studio antwortet nicht mehr. '+str(ex)[:200] if isinstance(ex,Weg) else str(ex))
+          if m.get('ganz') and m['text']:m.update(status='fertig',hinweis='Das Verbessern brach ab, weil die KI nicht mehr antwortete. Das hier ist die letzte ganze Fassung.')
+          else:m.update(status='fehler',fehler='Die KI antwortet nicht mehr. '+str(ex)[:200] if isinstance(ex,Weg) else str(ex))
         except Exception as ex:protokoll(ex);m.update(status='fehler',fehler='Unerwarteter Fehler: '+str(ex)[:200])
         finally:
             m.pop('phase',None);m.pop('beginn',None)
@@ -401,6 +414,7 @@ class Lauf:
             finally:LAEUFE.pop(m['id'],None)
     def spurprobe(s):
         """Einmal je Öffnen: Schreibt LM Studio mit, was hier gefragt wird? Erst ein harmloses Kennwort schicken und danach suchen."""
+        if eigen():return                                                 # der eigene Motor schreibt nichts mit
         if not TRESOR.probe:
             k='pilotprobe'+secrets.token_hex(8)
             for a in s.strom([dict(role='user',content='Antworte nur mit ok. '+k)],8,'off'):pass
@@ -514,8 +528,24 @@ def hdd_waehlen():
     e=lies(DATEN/'einstellungen.json',{});l=[p for p in archiv.platten() if p['hdd']]
     if 'archiv' in e or len(l)!=1:return
     archiv.ziel(l[0]['ort'],True);e['archiv']=l[0]['ort'];schreib(DATEN/'einstellungen.json',e)
+def wecken():
+    """Die Werkstatt fragt die KI, obwohl sie aus ist."""
+    if MODUS.aktiv():raise ki.Fehler('Gerade läuft '+MODUS.name+', Qwen macht Pause.')
+    try:qwen_an()
+    except Nein as ex:raise ki.Fehler(str(ex))
+if MOTOR:MOTOR.wecken=wecken
+def selbststart():
+    """Mit der App geht auch die KI an, außer beim Spielen."""
+    e=einst()
+    if eigen() and e['selbststart'] and not (e['spielmodus'] and spiel.suchen(set(e['nie']))):threading.Thread(target=still,args=(qwen_an,),daemon=True).start()
+def t_motor(b):
+    if not MOTOR:raise Nein('Das geht hier nicht.')
+    try:MOTOR.einrichten()
+    except ki.Fehler as ex:raise Nein(str(ex))
 def takt():
     n=0
+    try:selbststart()
+    except Exception as ex:protokoll(ex)
     try:hdd_waehlen()
     except Exception as ex:protokoll(ex)
     while True:
@@ -550,6 +580,7 @@ def beenden():
         except OSError:pass
     for l in list(LAEUFE.values()):l.halt()
     SPRACHE.aus();time.sleep(.3);heft_zu()
+    if MOTOR:MOTOR.aus()
     a=archivliste()
     for c in list(CHATS().values()):
         if c['id'] not in a:sichern(c)
@@ -651,6 +682,7 @@ def t_einstellung(b):
             try:archiv.ziel(b['archiv'],True)
             except OSError:raise Nein('Auf diese Platte darf ich nicht schreiben.')
         e['archiv']=b['archiv']
+    if isinstance(b.get('selbststart'),bool):e['selbststart']=b['selbststart']
     schreib(DATEN/'einstellungen.json',e)
 def t_archiv(b):
     if b.get('zurueck'):sichern(chat(b.get('chat')));return
@@ -764,7 +796,7 @@ def t_handy(b):
     if b.get('code'):return ZUGANG.neuer_code()
     return {}
 def t_ende(b):threading.Thread(target=lambda:(time.sleep(.2),beenden()),daemon=True).start()
-TUN=dict(bildschirm=t_bildschirm,papier=t_papier,senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,sprache=t_sprache,muster=t_muster,heft=t_heft,handy=t_handy,ende=t_ende)
+TUN=dict(motor=t_motor,bildschirm=t_bildschirm,papier=t_papier,senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,sprache=t_sprache,muster=t_muster,heft=t_heft,handy=t_handy,ende=t_ende)
 IM_HEFT={'bildschirm','papier','senden','stopp','nochmal','fassung','chat','weg','zurueck','merken','vergessen','einstellung','projekt','datei','archiv','muster','heft'}
 def zeige_m(c,m):
     g=geschwister(c,m);return dict({k:v for k,v in m.items() if k not in ('quellen_text',)},fassungen=[x['id'] for x in g])
@@ -773,7 +805,7 @@ def zeige_chat(i):
 def stand():
     w=next((l for l in LAEUFE.values() if l.m.get('status')=='laeuft'),None);z=lies(DATEN/'tokens.json',{})
     return dict(qwen={k:QWEN[k] for k in ('da','geladen','kontext','name','zustand','fehler','bilder')},soll=einst()['kontext'],spiel=dict(name=MODUS.name,seit=time.time()-MODUS.seit) if MODUS.aktiv() else None,spielfehler=MODUS.fehler,
-        lauf=dict(chat='' if w.raum else w.c['id'],id='' if w.raum else w.m['id'],phase=w.m.get('phase',''),seit=time.time()-w.m.get('beginn',time.time())) if w else None,werkstatt=dict(WERKSTAND),tokens=dict(heute=z.get(time.strftime('%Y-%m-%d'),0),gesamt=sum(z.values())),version=VERSION,sprache=SPRACHE.lage(),heft=dict(da=TRESOR.da(),offen=TRESOR.offen(),claude=TRESOR.claude()))
+        lauf=dict(chat='' if w.raum else w.c['id'],id='' if w.raum else w.m['id'],phase=w.m.get('phase',''),seit=time.time()-w.m.get('beginn',time.time())) if w else None,werkstatt=dict(WERKSTAND),tokens=dict(heute=z.get(time.strftime('%Y-%m-%d'),0),gesamt=sum(z.values())),version=VERSION,sprache=SPRACHE.lage(),ki=MOTOR.lage() if MOTOR else None,heft=dict(da=TRESOR.da(),offen=TRESOR.offen(),claude=TRESOR.claude()))
 
 # ---------------------------------------------------------------- Webdienst
 CSP="default-src 'none'; script-src 'self' 'nonce-%s'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; frame-src http://localhost:"+str(PORT)+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -873,5 +905,8 @@ def main():
     if einst()['handy']:
         try:handy_an()
         except Nein as ex:protokoll(ex)
+    if MOTOR:
+        try:MOTOR.oeffne()
+        except OSError as ex:protokoll(ex)
     threading.Thread(target=takt,daemon=True).start();signal.signal(signal.SIGTERM,lambda *a:threading.Thread(target=beenden,daemon=True).start());d.serve_forever()
 if __name__=='__main__':main()

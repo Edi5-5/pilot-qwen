@@ -63,14 +63,41 @@ def lesen(url):
                 if f:x=x[:5000]+'\n\nNeueste Meldungen aus dem Feed der Seite:\n'+'\n'.join('- '+a+(' ('+z+')' if z else '') for a,l,d,z in f)
             except OSError:pass
     return x[:7500]
-def genannt(text):
+def verweise(t,url,worte):
+    """Unterseiten derselben Seite, deren Text oder Adresse zu den Suchwörtern passt, beste zuerst."""
+    w={y.lower() for y in re.findall(r'\w{4,}',worte)}|{j for j in re.findall(r'\b20\d\d\b',worte)};haus=(urllib.parse.urlsplit(url).hostname or '').removeprefix('www.');w-=set(re.split(r'\W',haus));punkte={}
+    for m in re.finditer(r'(?is)<a\b([^>]*)>(.{0,1500}?)</a\s*>',t):
+        h=re.search(r'href\s*=\s*["\']([^"\'#]+)',m[1])
+        if not h:continue
+        try:z=urllib.parse.urljoin(url,html.unescape(h[1]).strip());u=urllib.parse.urlsplit(z)
+        except ValueError:continue
+        if u.scheme!='https' or (u.hostname or '').removeprefix('www.')!=haus or u.path in ('','/') or z.split('#')[0]==url or re.search(r'log[io]n|regist|account|warenkorb|cart',u.path,re.I):continue
+        x=(klar(m[2])+' '+' '.join(re.findall(r'(?:title|aria-label|alt)="([^"]+)"',m[0]))+' '+u.path+' '+u.query).lower();n=sum(y in x for y in w)
+        if n:punkte[z]=max(punkte.get(z,0),n)
+    return sorted(punkte,key=lambda z:-punkte[z])
+def stoebern(seiten,worte):
+    """Liest Seiten, die Qwen für naheliegend hält, und je Seite die zwei passendsten Unterseiten."""
+    def eine(u):
+        t=hole(u);l=[(u,t)]
+        for v,y in zip(verweise(t,u,worte)[:2],parallel(verweise(t,u,worte)[:2],hole)):
+            if y:l.append((v,y))
+        return l
+    out=[]
+    for l in parallel(list(seiten)[:3],eine):
+        for u,t in l or []:
+            x=auszug(klar(t),worte)
+            if len(x)>120 and all(x!=o['text'] for o in out):out.append(dict(titel=titel_(t,u),url=u,text=x))
+    return sorted(out,key=lambda o:-sum(y.lower() in o['text'].lower() for y in re.findall(r'\w{4,}',worte)))[:5]
+def titel_(t,u):
+    m=re.search(r'(?is)<title[^>]*>(.*?)</title>',t[:200_000]);return (klar(m[1]).replace('\n',' ').strip('# ')[:110] if m else '') or urllib.parse.urlsplit(u).hostname.removeprefix('www.')
+def genannt(text,viele=2):
     """Adressen, die in der Frage stehen."""
     out=[]
     for m in SEITE.finditer(text):
         if m.start() and text[m.start()-1] in '@./':continue
         u='https://'+m[1].lower()+(m[2] or '/').rstrip('.,;:!?')
         if u not in out:out.append(u)
-    return out[:2]
+    return out[:viele]
 def tavily(worte,schluessel='',neu=False):
     """Suchdienst für Programme. Geht ohne Konto mit begrenzter Menge, mit kostenlosem Schlüssel öfter."""
     global VOLL
@@ -109,17 +136,22 @@ def parallel(l,f):
         except (OSError,ValueError):pass
     ts=[threading.Thread(target=eins,args=(i,),daemon=True) for i in range(len(l))]
     for t in ts:t.start()
-    for t in ts:t.join(25)
+    for t in ts:t.join(40)
     return out
-def suche(worte,seiten=(),schluessel='',neu=False):
+def suche(worte,seiten=(),schluessel='',neu=False,nah=(),stichworte=''):
     """Liefert ([{titel,url,text}], Hinweis)."""
     out=[];hinweis='';gelesen=parallel(list(seiten),lesen)
     for u,t in zip(seiten,gelesen):
         if t and len(t)>120:out.append(dict(titel=urllib.parse.urlsplit(u).hostname.removeprefix('www.')+(urllib.parse.urlsplit(u).path.rstrip('/')[:50]),url=u,text=t))
         else:hinweis='Die Seite '+urllib.parse.urlsplit(u).hostname+' ließ sich nicht lesen.'
     if out or not worte:return out,hinweis
-    l=[];voll=False
-    for f in (lambda:tavily(worte,schluessel,neu),)+((lambda:nachrichten(worte),lambda:wikipedia(worte)) if neu else (lambda:wikipedia(worte),lambda:nachrichten(worte))):
+    l=[];voll=False;mehr=(worte+' '+stichworte).strip()
+    erst=lambda:tavily(worte,schluessel,neu)
+    for f in (erst,)+((lambda:nachrichten(worte),lambda:wikipedia(worte)) if neu else (lambda:wikipedia(worte),lambda:nachrichten(worte))):
+        if nah and f is not erst:
+            out=stoebern(nah,mehr)
+            if out:return out,hinweis
+            nah=()
         try:l=[x for x in f() if x['url'].startswith('https://') and passt(x,worte)]
         except Voll:l=[];voll=True
         except (OSError,ValueError,KeyError,TypeError):l=[]

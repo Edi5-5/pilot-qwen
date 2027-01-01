@@ -19,7 +19,7 @@ async function dienst(){
  if(da?.pilot){const alt=fs.readFileSync(path.join(ABLAGE,'laeuft.txt'),'utf8').trim();if(alt===V){S.gut();return}
   const k=/KEY='([^']+)'/.exec(await fetch(CHAT+'/').then(r=>r.text()))?.[1];if(k)await fetch(CHAT+'/api/ende',{method:'POST',headers:{'X-Pilot':k},body:'{}'}).catch(()=>{});for(let i=0;i<20&&await lebt(CHAT+'/da');i++)await warte(300)}
  einrichten();const log=fs.openSync(path.join(ABLAGE,'start.log'),'w')
- const p=spawn('python3',['-I','-B',path.join(PROGRAMM,'dienst.py')],{env:{...umgebung(),PILOT_PORT:PORT},cwd:os.homedir(),detached:true,stdio:['ignore',log,log]});p.on('error',()=>{});p.unref();fs.closeSync(log)
+ const p=spawn('python3',['-I','-B',path.join(PROGRAMM,'dienst.py')],{env:{...umgebung(),PILOT_PORT:PORT,PILOT_VERSION:V},cwd:os.homedir(),detached:true,stdio:['ignore',log,log]});p.on('error',()=>{});p.unref();fs.closeSync(log)
  for(let i=0;i<50;i++){if(await lebt(CHAT+'/da')){fs.writeFileSync(path.join(ABLAGE,'laeuft.txt'),V);S.gut();return}await warte(200)}
  throw Error(fs.readFileSync(path.join(ABLAGE,'start.log'),'utf8').slice(-900)||'Der Dienst meldet sich nicht.')
 }
@@ -65,7 +65,9 @@ const MASS=()=>path.join(app.getPath('userData'),'fenster.json')
 {
  app.on('second-instance',()=>{if(F){if(F.isMinimized())F.restore();F.show();F.focus()}});app.on('window-all-closed',()=>app.quit())
  app.whenReady().then(async()=>{
-  Menu.setApplicationMenu(null);const s=session.defaultSession,darf=new Set(['clipboard-sanitized-write','fullscreen','pointerLock']);s.setSpellCheckerEnabled(false);s.setPermissionRequestHandler((w,was,ok)=>ok(darf.has(was)));s.setPermissionCheckHandler((w,was)=>darf.has(was))
+  Menu.setApplicationMenu(null);const s=session.defaultSession,darf=new Set(['clipboard-sanitized-write','fullscreen','pointerLock']);s.setSpellCheckerEnabled(false);/* Das Mikrofon bekommt nur die Chat-Seite selbst, nie eine Vorschau von Qwen. Die Kamera bekommt niemand. */
+  const ton=(w,was,d)=>was==='media'&&!!chat&&w===chat.webContents&&d.isMainFrame!==false&&eigen(d.securityOrigin||d.requestingUrl||'',CHAT)&&(d.mediaTypes?d.mediaTypes.every(x=>x==='audio'):d.mediaType==='audio')
+  s.setPermissionRequestHandler((w,was,ok,d)=>ok(darf.has(was)||ton(w,was,d||{})));s.setPermissionCheckHandler((w,was,o,d)=>darf.has(was)||ton(w,was,{...d,securityOrigin:d?.securityOrigin||o}))
   let m={};try{m=JSON.parse(fs.readFileSync(MASS(),'utf8'))}catch{}
   F=new BrowserWindow({width:Math.max(760,m.width||1360),height:Math.max(560,m.height||880),minWidth:640,minHeight:480,title:'Pilot Qwen',icon:path.join(__dirname,'icon.png'),backgroundColor:'#0c2721',autoHideMenuBar:true,webPreferences:{sandbox:true,contextIsolation:true,preload:path.join(__dirname,'leiste-vor.js')}});if(m.voll)F.maximize()
   F.webContents.setWindowOpenHandler(()=>({action:'deny'}));F.webContents.on('will-navigate',e=>e.preventDefault());tasten(F.webContents)

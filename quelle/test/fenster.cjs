@@ -5,13 +5,14 @@ const W=ms=>new Promise(f=>setTimeout(f,ms));let f=0;const ok=(n,x)=>{if(!x)f++;
  const H=fs.mkdtempSync(path.join(os.tmpdir(),'heim-'));fs.mkdirSync(H+'/w/Qwen-Werkstatt',{recursive:true})
  const F=spawn('python3',[__dirname+'/falsch.py','9234'],{stdio:'inherit'}),env={...process.env,HOME:H,DISPLAY:':77',PILOT_LM:'127.0.0.1:9234',PILOT_WERKSTATT:'127.0.0.1:9234',PILOT_WERKORDNER:H+'/w/Qwen-Werkstatt',PILOT_WERKSTATT_SEITE:'http://127.0.0.1:9235',PILOT_BLEIBT:'1'}
  const X=spawn('Xvfb',[':77','-screen','0','1500x950x24'],{stdio:'ignore'});const B=spawn('python3',['-m','http.server','9235','--bind','127.0.0.1','-d',__dirname],{stdio:'ignore'});await W(1500)
- const A=spawn(process.argv[2],['--no-sandbox','--remote-debugging-port=9333','--disable-gpu'],{env,stdio:['ignore','pipe','pipe']});let aus='';A.stderr.on('data',d=>aus+=d)
+ const A=spawn(process.argv[2],['--no-sandbox','--remote-debugging-port=9333','--disable-gpu','--use-fake-device-for-media-stream'],{env,stdio:['ignore','pipe','pipe']});let aus='';A.stderr.on('data',d=>aus+=d)
  try{
   await W(7000);const b=await p.connect({browserURL:'http://127.0.0.1:9333',defaultViewport:null}),seite=async u=>{for(let i=0;i<30;i++){for(const t of b.targets())if(t.url().startsWith(u))return t.page();await W(300)}throw Error('fehlt '+u+' '+b.targets().map(t=>t.url().slice(0,60)))}
   const c=await seite('http://127.0.0.1:8132/'),fehler=[];c.on('pageerror',e=>fehler.push(e.message));c.on('console',m=>m.type()==='error'&&fehler.push(m.text()));await W(1000)
   const schuss=n=>{require('child_process').execSync(`DISPLAY=:77 import -window root /tmp/fig/${n}.png`)}
   schuss('a1');const sende=async t=>{await c.type('#frage',t);await c.keyboard.press('Enter');await c.waitForFunction(()=>document.querySelector('.qwen:last-child .leiste'),{timeout:20000});await W(700)}
   await sende('Hallo Qwen');ok('Formatierung',await c.evaluate(()=>!!document.querySelector('.qwen table')&&!!document.querySelector('.qwen ul ul')&&document.querySelectorAll('.qwen .text img').length===0));schuss('a2')
+  const darf=(s,w)=>s.evaluate(w=>navigator.mediaDevices.getUserMedia(w).then(s=>{s.getTracks().forEach(t=>t.stop());return 'ja'},e=>e.name),w);ok('Mikrofon erlaubt, Kamera nicht',await darf(c,{audio:true})==='ja'&&await darf(c,{video:true})==='NotAllowedError'&&await darf(c,{audio:true,video:true})==='NotAllowedError')
   await c.click('#neu');await sende('Bau ein Spiel');await W(800);ok('Vorschau geht von selbst auf',await c.evaluate(()=>!!document.querySelector('#rahmen iframe')));await sende('mach es rot');await W(1000)
   ok('zwei Stände zu sehen',await c.evaluate(()=>document.querySelectorAll('#staende button').length>=2));await c.click('#nver');await W(1200);schuss('a3');const r=b.targets().filter(t=>t.url().startsWith('http://localhost:8132/vorschau/'));ok('beide laufen getrennt',r.length===2)
   await c.click('#ncode');await W(500);ok('Unterschied im Code',await c.evaluate(()=>document.querySelector('.her')?.textContent.includes('red')&&document.querySelector('.weg')?.textContent.includes('blue')));await c.click('#nver')

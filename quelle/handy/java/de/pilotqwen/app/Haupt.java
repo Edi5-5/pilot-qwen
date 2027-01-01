@@ -1,11 +1,11 @@
 package de.pilotqwen.app;
-import android.annotation.SuppressLint;import android.app.*;import android.content.*;import android.content.pm.PackageInstaller;import android.graphics.*;import android.graphics.drawable.GradientDrawable;import android.net.Uri;import android.net.http.SslCertificate;import android.net.http.SslError;import android.os.*;import android.provider.Settings;import android.text.InputType;import android.util.TypedValue;import android.view.*;import android.view.inputmethod.InputMethodManager;import android.webkit.*;import android.widget.*;
+import android.annotation.SuppressLint;import android.app.*;import android.content.*;import android.content.pm.PackageInstaller;import android.content.pm.PackageManager;import android.graphics.*;import android.graphics.drawable.GradientDrawable;import android.net.Uri;import android.net.http.SslCertificate;import android.net.http.SslError;import android.os.*;import android.provider.Settings;import android.text.InputType;import android.util.TypedValue;import android.view.*;import android.view.inputmethod.InputMethodManager;import android.webkit.*;import android.widget.*;
 import java.io.*;import java.net.HttpURLConnection;import java.net.URL;import java.nio.charset.StandardCharsets;import java.util.*;
 /** Pilot Qwen fürs Handy: koppeln, dann die Oberfläche des eigenen PCs zeigen. */
 @SuppressLint("SetJavaScriptEnabled")
 public final class Haupt extends Activity{
  static final String UPDATE="https://raw.githubusercontent.com/Edi5-5/pilot-qwen/main/handy/";static final int TIEF=0xff102e28,LIME=0xffc9ef81,HELL=0xfff6fbf4,LEISE=0xffa9c1b5;
- private SharedPreferences ablage;private LinearLayout wurzel,leiste;private FrameLayout raum;private WebView web;private ValueCallback<Uri[]> dateien;private String zuSpeichern;private final Handler haupt=new Handler(Looper.getMainLooper());
+ private SharedPreferences ablage;private LinearLayout wurzel,leiste;private FrameLayout raum;private WebView web;private ValueCallback<Uri[]> dateien;private PermissionRequest mikro;private String zuSpeichern;private final Handler haupt=new Handler(Looper.getMainLooper());
  private boolean offen,verbindet,vorn;private File paket;private int lauf;private BroadcastReceiver melder;
 
  @Override protected void onCreate(Bundle b){
@@ -84,7 +84,7 @@ public final class Haupt extends Activity{
  static String fingerabdruck(SslCertificate c){byte[] b=c==null?null:SslCertificate.saveState(c).getByteArray("x509-certificate");try{return b==null?"":Netz.sha(b);}catch(Exception e){return "";}}
  private void oeffne(){
   lauf++;if(web!=null)web.destroy();raum.removeAllViews();offen=true;final WebView w=web=new WebView(this);w.setBackgroundColor(0xfff4f4ef);raum.addView(w,new FrameLayout.LayoutParams(-1,-1));
-  WebSettings e=w.getSettings();e.setJavaScriptEnabled(true);e.setDomStorageEnabled(true);e.setAllowFileAccess(false);e.setAllowContentAccess(false);e.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);e.setCacheMode(WebSettings.LOAD_NO_CACHE);e.setMediaPlaybackRequiresUserGesture(false);
+  WebSettings e=w.getSettings();e.setJavaScriptEnabled(true);e.setDomStorageEnabled(true);e.setAllowFileAccess(false);e.setAllowContentAccess(false);e.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);e.setCacheMode(WebSettings.LOAD_NO_CACHE);e.setMediaPlaybackRequiresUserGesture(false);e.setUserAgentString(e.getUserAgentString()+" PilotHandy/"+eigeneVersion());
   w.addJavascriptInterface(new Bruecke(),"PilotHandy");
   w.setWebViewClient(new WebViewClient(){
    @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError x){Uri u=Uri.parse(x.getUrl()==null?"":x.getUrl());if(eigen(u)&&ablage.getString("fp","-").equals(fingerabdruck(x.getCertificate())))h.proceed();else h.cancel();}
@@ -93,12 +93,19 @@ public final class Haupt extends Activity{
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse x){if(r.isForMainFrame()&&x.getStatusCode()==401&&v==web)haupt.post(new Runnable(){public void run(){if(isDestroyed())return;ablage.edit().remove("schluessel").apply();koppelseite("Dieses Handy ist nicht mehr gekoppelt.");}});}
    @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){if(v==web){raum.removeAllViews();web=null;v.destroy();haupt.post(new Runnable(){public void run(){if(!isDestroyed())verbinde();}});}return true;}
   });
-  w.setWebChromeClient(new WebChromeClient(){@Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> c,FileChooserParams p){if(dateien!=null)dateien.onReceiveValue(null);dateien=c;try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);}catch(ActivityNotFoundException x){dateien=null;return false;}return true;}});
+  w.setWebChromeClient(new WebChromeClient(){
+   /** Mikrofon nur für die Seite des eigenen PCs, nur Ton, und nur wenn Android es erlaubt. */
+   @Override public void onPermissionRequest(PermissionRequest r){if(!nurTon(r)||!eigen(ohneStrich(r.getOrigin()))){r.deny();return;}if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});return;}if(mikro!=null)mikro.deny();mikro=r;requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},3);}
+   @Override public void onPermissionRequestCanceled(PermissionRequest r){if(r==mikro)mikro=null;}
+   @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> c,FileChooserParams p){if(dateien!=null)dateien.onReceiveValue(null);dateien=c;try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);}catch(ActivityNotFoundException x){dateien=null;return false;}return true;}});
   CookieManager k=CookieManager.getInstance();k.setAcceptCookie(true);k.setAcceptThirdPartyCookies(w,false);
   k.setCookie(basis(),"pilot="+ablage.getString("schluessel","")+"; Path=/; Secure; HttpOnly; SameSite=Strict",new ValueCallback<Boolean>(){public void onReceiveValue(Boolean x){if(w==web)w.loadUrl(basis()+"/");}});
  }
  /** Das Einzige, was die Seite vom Handy will: eine Textdatei ablegen. Wohin, entscheidet immer der Mensch im Dialog. */
  final class Bruecke{@JavascriptInterface public void speichern(final String name,final String t){if(name==null||t==null||t.length()>8000000)return;haupt.post(new Runnable(){public void run(){if(!vorn||zuSpeichern!=null)return;zuSpeichern=t;try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,name.replaceAll("[\\\\/:*?\"<>|]","_")),2);}catch(ActivityNotFoundException x){zuSpeichern=null;}}});}}
+ static boolean nurTon(PermissionRequest r){String[] w=r.getResources();return w!=null&&w.length==1&&PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(w[0]);}
+ private static Uri ohneStrich(Uri u){return u==null?null:Uri.parse(u.getScheme()+"://"+u.getAuthority());}
+ @Override public void onRequestPermissionsResult(int n,String[] p,int[] r){super.onRequestPermissionsResult(n,p,r);if(n!=3||mikro==null)return;PermissionRequest m=mikro;mikro=null;if(r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED)m.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else m.deny();}
  @Override protected void onActivityResult(int n,int r,Intent i){
   super.onActivityResult(n,r,i);
   if(n==1&&dateien!=null){List<Uri> l=new ArrayList<Uri>();if(r==RESULT_OK&&i!=null){if(i.getClipData()!=null)for(int k=0;k<i.getClipData().getItemCount();k++)l.add(i.getClipData().getItemAt(k).getUri());else if(i.getData()!=null)l.add(i.getData());}dateien.onReceiveValue(l.isEmpty()?null:l.toArray(new Uri[0]));dateien=null;}
@@ -106,6 +113,7 @@ public final class Haupt extends Activity{
  }
 
  // ------------------------------------------------ Update der App selbst. Android nimmt nur Pakete mit derselben Unterschrift an.
+ private String eigeneVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0";}}
  private long eigeneNummer(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionCode;}catch(Exception e){return Long.MAX_VALUE;}}
  private static byte[] lade(String n,int max)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(UPDATE+n).openConnection();c.setConnectTimeout(9000);c.setReadTimeout(20000);c.setUseCaches(false);try{if(c.getResponseCode()!=200)throw new IOException();return Netz.alles(c.getInputStream(),max);}finally{c.disconnect();}}
  private void nachsehen(){

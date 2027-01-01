@@ -4,6 +4,7 @@ from http.server import *
 S=dict(geladen=0,anfragen=[],werk=[],weg=False)
 def antwort(ms,mt):
     f=ms[-1]['content'];f=f if isinstance(f,str) else f[0]['text']
+    if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
     if 'Titel aus' in f:return 'Flugspiel bauen','stop'
     if 'unterbrochen' in f:return 'Zeile 40\nZeile 41\nZeile 42 Ende.','stop'
     if 'lang' in f:return '\n'.join('Zeile '+str(i) for i in range(41)),'length'

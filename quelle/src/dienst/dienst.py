@@ -5,8 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
-import archiv, handy, netz, spiel, staende
-VERSION='1.3'
+import archiv, handy, netz, spiel, sprache, staende
+VERSION=os.environ.get('PILOT_VERSION') or '1.4.0'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 DATEN=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 LM=os.environ.get('PILOT_LM','127.0.0.1:1234');WERK=os.environ.get('PILOT_WERKSTATT','127.0.0.1:8130')
@@ -363,15 +363,15 @@ class Lauf:
             if s.m.get('status')=='laeuft':werk_sag('pause','chat')
     def finde(s,frage):
         """Genannte Seiten direkt lesen, sonst suchen. Was gesucht wird, entscheidet Qwen aus dem Gespräch."""
-        s.m['phase']='suchen';neu=False;q=re.sub(r'\s+',' ',frage['text'])[:200];seiten=netz.genannt(frage['text'])
+        s.m['phase']='suchen';neu=False;q=re.sub(r'\s+',' ',frage['text'])[:200];seiten=netz.genannt(frage['text']);nah=();stich=''
         if not seiten:
             davor='\n'.join(('Mensch: ' if m['rolle']!='qwen' else 'Qwen: ')+m['text'][:500] for m in weg(s.c,frage['id'])[-4:])
-            t=''.join(t for a,t in s.strom([dict(role='user',content='Heute ist der '+time.strftime('%d.%m.%Y')+'. Was muss im Internet nachgesehen werden, um die letzte Nachricht zu beantworten?\nNur JSON: {"seite":"","suche":"","aktuell":false}\naktuell: true bei Nachrichten und Tagesgeschehen. seite: Domain, wenn eine bestimmte Seite gemeint ist (zum Beispiel tagesschau.de), sonst leer. suche: höchstens 8 Suchwörter.\n\n'+davor)],120,'off') if a=='text')
+            t=''.join(t for a,t in s.strom([dict(role='user',content='Heute ist der '+time.strftime('%d.%m.%Y')+'. Was muss im Internet nachgesehen werden, um die letzte Nachricht zu beantworten?\nNur JSON: {"seite":"","suche":"","aktuell":false,"nah":[],"worte":""}\naktuell: true bei Nachrichten und Tagesgeschehen. seite: Domain, wenn eine bestimmte Seite gemeint ist (zum Beispiel tagesschau.de), sonst leer. suche: höchstens 8 Suchwörter. nah: bis zu 3 echte Adressen, auf denen die Antwort am ehesten steht, offizielle Seiten zuerst, am besten gleich die passende Übersicht (zum Beispiel warthunder.com/en/news bei War-Thunder-Angeboten). worte: 4 bis 8 einzelne Stichwörter auf Deutsch und Englisch, die dort in den Überschriften stehen könnten.\n\n'+davor)],260,'off') if a=='text')
             try:
-                x=json.loads(t[t.index('{'):t.rindex('}')+1]);q=re.sub(r'\s+',' ',str(x.get('suche') or '')).strip()[:120] or q;seiten=netz.genannt(str(x.get('seite') or ''))[:1];neu=x.get('aktuell') is True
+                x=json.loads(t[t.index('{'):t.rindex('}')+1]);q=re.sub(r'\s+',' ',str(x.get('suche') or '')).strip()[:120] or q;seiten=netz.genannt(str(x.get('seite') or ''))[:1];neu=x.get('aktuell') is True;stich=re.sub(r'[\W_]+',' ',str(x.get('worte') or ''))[:150];nah=netz.genannt(' '.join(map(str,x.get('nah') if isinstance(x.get('nah'),list) else []))[:600],3)
             except (ValueError,AttributeError):pass
-        schl=einst()['suchschluessel'];l,hinweis=netz.suche(q,seiten,schl,neu)
-        if not l and seiten:l,h=netz.suche(q,(),schl,neu);hinweis=(hinweis+' '+h).strip()
+        schl=einst()['suchschluessel'];l,hinweis=netz.suche(q,seiten,schl,neu,nah,stich)
+        if not l and seiten:l,h=netz.suche(q,(),schl,neu,nah,stich);hinweis=(hinweis+' '+h).strip()
         if s.ende:raise Halt()
         if hinweis or not l:s.m['hinweis']=hinweis or 'Im Internet wurde dazu nichts gefunden.'
         if not l:s.leer=True;s.denken='off'
@@ -453,7 +453,7 @@ def takt():
         try:
             MODUS.einmal()
             if n%2==0:nachsehen();werk_sehen()
-            leer()
+            leer();SPRACHE.ruhe(MODUS.aktiv())
             if n%200==20 and time.time()-lies(DATEN/'aufgeraeumt.json',{}).get('zeit',0)>86400 and not LAEUFE and not MODUS.aktiv():aufraeumen()
         except Exception as ex:protokoll(ex)
         n+=1;time.sleep(3)
@@ -466,7 +466,7 @@ def beenden():
         try:os.killpg(PROZESS.pid,signal.SIGTERM)
         except OSError:pass
     for l in list(LAEUFE.values()):l.halt()
-    time.sleep(.3)
+    SPRACHE.aus();time.sleep(.3)
     a=archivliste()
     for c in list(CHATS.values()):
         if c['id'] not in a:sichern(c)
@@ -612,6 +612,10 @@ def t_datei(b):
     with SPERRE:l=dateien();l[i]=d;schreib(DATEN/'dateien.json',l)
     return d
 def t_werkstatt(b):werk_start()
+SPRACHE=sprache.Sprache(Path(os.environ.get('PILOT_SPRACHE') or DATEN.parent/'sprache'),lambda ex:protokoll(ex))
+def t_sprache(b):
+    try:SPRACHE.einrichten()
+    except sprache.Fehler as ex:raise Nein(str(ex))
 ZUGANG=handy.Zugang(DATEN,lies,schreib,Nein)
 def handy_an():ZUGANG.an(handy.handyseite(Seite,ZUGANG,Nein,DATEN,VERSION,CSP,HIER,TUN))
 def t_handy(b):
@@ -623,7 +627,7 @@ def t_handy(b):
     if b.get('code'):return ZUGANG.neuer_code()
     return {}
 def t_ende(b):threading.Thread(target=lambda:(time.sleep(.2),beenden()),daemon=True).start()
-TUN=dict(senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,handy=t_handy,ende=t_ende)
+TUN=dict(senden=t_senden,stopp=t_stopp,nochmal=t_nochmal,fassung=t_fassung,standzurueck=t_standzurueck,chat=t_chat,weg=t_weg,zurueck=t_zurueck,merken=t_merken,vergessen=t_vergessen,einstellung=t_einstellung,qwen=t_qwen,spiel=t_spiel,projekt=t_projekt,datei=t_datei,werkstatt=t_werkstatt,archiv=t_archiv,sprache=t_sprache,handy=t_handy,ende=t_ende)
 def zeige_m(c,m):
     g=geschwister(c,m);return dict({k:v for k,v in m.items() if k not in ('quellen_text',)},fassungen=[x['id'] for x in g])
 def zeige_chat(i):
@@ -631,10 +635,10 @@ def zeige_chat(i):
 def stand():
     w=next((l for l in LAEUFE.values() if l.m.get('status')=='laeuft'),None);z=lies(DATEN/'tokens.json',{})
     return dict(qwen={k:QWEN[k] for k in ('da','geladen','kontext','name','zustand','fehler','bilder')},soll=einst()['kontext'],spiel=dict(name=MODUS.name,seit=time.time()-MODUS.seit) if MODUS.aktiv() else None,spielfehler=MODUS.fehler,
-        lauf=dict(chat=w.c['id'],id=w.m['id'],phase=w.m.get('phase',''),seit=time.time()-w.m.get('beginn',time.time())) if w else None,werkstatt=dict(WERKSTAND),tokens=dict(heute=z.get(time.strftime('%Y-%m-%d'),0),gesamt=sum(z.values())),version=VERSION)
+        lauf=dict(chat=w.c['id'],id=w.m['id'],phase=w.m.get('phase',''),seit=time.time()-w.m.get('beginn',time.time())) if w else None,werkstatt=dict(WERKSTAND),tokens=dict(heute=z.get(time.strftime('%Y-%m-%d'),0),gesamt=sum(z.values())),version=VERSION,sprache=SPRACHE.lage())
 
 # ---------------------------------------------------------------- Webdienst
-CSP="default-src 'none'; script-src 'self' 'nonce-%s'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src http://localhost:"+str(PORT)+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+CSP="default-src 'none'; script-src 'self' 'nonce-%s'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; frame-src http://localhost:"+str(PORT)+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 TYP={'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'}
 class Seite(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1';timeout=60
@@ -677,7 +681,7 @@ class Seite(BaseHTTPRequestHandler):
                 x=next((x for x in staende.aus(weg(chat(q.get('chat','')))) if x['id']==q.get('id')),None)
                 if not x:raise Nein('Diesen Stand gibt es nicht.')
                 return s.gib(dict(code=x['code'],name=x['name']))
-            if u.path=='/api/einstellungen':return s.gib(dict(einst(),suchschluessel=bool(einst()['suchschluessel']),gemerkt=gemerkt(),projekte=projekte(),ordner=str(DATEN),platten=archiv.platten(),archiv_da=bool(archiv.ziel(einst()['archiv'])),archiviert=len(archivliste()),aufgeraeumt=lies(DATEN/'aufgeraeumt.json',{}),handys=[dict(id=g['id'],name=g['name'],zeit=g['zeit']) for g in ZUGANG.geraete()],handy_laeuft=bool(ZUGANG.dienst)))
+            if u.path=='/api/einstellungen':return s.gib(dict(einst(),suchschluessel=bool(einst()['suchschluessel']),gemerkt=gemerkt(),projekte=projekte(),ordner=str(DATEN),platten=archiv.platten(),archiv_da=bool(archiv.ziel(einst()['archiv'])),archiviert=len(archivliste()),aufgeraeumt=lies(DATEN/'aufgeraeumt.json',{}),version=VERSION,handys=[dict(id=g['id'],name=g['name'],zeit=g['zeit']) for g in ZUGANG.geraete()],handy_laeuft=bool(ZUGANG.dienst)))
             return s.gib({'fehler':'Gibt es nicht'},404)
         except Nein as ex:s.gib({'fehler':str(ex)},400)
         except (BrokenPipeError,ConnectionResetError):pass
@@ -696,7 +700,13 @@ class Seite(BaseHTTPRequestHandler):
         b=s.rfile.read(n)
         try:
             if s.headers.get('Host')!=host or not s.darf(key) or s.headers.get('Origin') not in (None,herkunft):return s.gib({'fehler':'Seite bitte neu laden'},403)
-            u=s.path.removeprefix('/api/');x=json.loads(b or b'{}')
+            u=s.path.removeprefix('/api/')
+            if u in ('hoeren','sagen'):
+                try:
+                    if u=='hoeren':return s.gib(dict(text=SPRACHE.hoeren(b)))
+                    return s.gib(SPRACHE.sagen(text_(json.loads(b),'text',4000)),typ='audio/wav')
+                except sprache.Fehler as ex:raise Nein(str(ex))
+            x=json.loads(b or b'{}')
             if u not in TUN or not isinstance(x,dict):return s.gib({'fehler':'Gibt es nicht'},404)
             if einst_ is not None and u=='einstellung' and not set(x)<=einst_:raise Nein('Das geht nur am PC.')
             s.gib(TUN[u](x) or {})

@@ -13,6 +13,8 @@ def hole(url,body=None,spruenge=4,grenze=0,kopf=None):
     if 'wikipedia' in url and 'voll' in url and 'api.php' in url:return '{"query":{"search":[{"title":"voll Artikel"}]}}'
     if 'wiki/voll' in url:return '<p>'+'Wikipedia über voll und ganz. '*9+'</p>'
     if 'wikipedia' in url:return '{"query":{"search":[]}}'
+    if url=='https://spiel.example.com/news':return '<title>Spiel News</title><a href="/login?x=rabatt">Rabatt</a><a href="https://boese.com/rabatt">Rabatt</a><a href="/news/winter-sale"><div>Winter Sale</div></a>'+'<p>Viele Meldungen vom Spiel stehen hier untereinander.</p>'*5
+    if url=='https://spiel.example.com/news/winter-sale':return '<title>Winter Sale</title>'+'<p>Im Winter Sale gibt es 50 Prozent Rabatt auf alle Flugzeuge bis zum 11. Januar.</p><p>Premium Konten sind 35 Prozent billiger im Sale.</p>'
     raise OSError('weg')
 netz.hole=hole
 sys.argv=[str(Q/'dienst.py')];runpy.run_path(str(Q/'dienst.py'),run_name='__main__')

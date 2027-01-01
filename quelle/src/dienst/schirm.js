@@ -21,10 +21,11 @@ window.schirmaus=()=>{const t=T;T=null;window.schirmbild=null;clearInterval(t?.u
 const masse=b=>[b.naturalWidth||b.width,b.naturalHeight||b.height]
 function schnitt(b,r){const[B,H]=masse(b),q=r&&r.B===B&&r.H===H?r:{x:0,y:0,b:B,h:H},f=Math.min(1,2200/Math.max(q.b,q.h)),z=el('canvas',{width:Math.round(q.b*f),height:Math.round(q.h*f)}),k=z.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(b,q.x,q.y,q.b,q.h,0,0,z.width,z.height);return z}
 function vorschau(z){const k=klein.getContext('2d'),f=Math.min(128/z.width,72/z.height);k.fillStyle='#111';k.fillRect(0,0,128,72);k.drawImage(z,(128-z.width*f)/2,(72-z.height*f)/2,z.width*f,z.height*f)}
-async function haenge(z){const d=await tu('datei',{name:'Bildschirm.png',inhalt:z.toDataURL('image/png').split(',')[1]});anhang.push(d);anhaenge()}
+const lage_=(b,r)=>{const[B,H]=masse(b),q=r&&r.B===B&&r.H===H?r:{x:0,y:0,b:B,h:H};return{B,H,x:q.x,y:q.y,b:q.b,h:q.h}}
+async function haenge(z,ort){const d=await tu('datei',{name:'Bildschirm.png',ort,inhalt:z.toDataURL('image/png').split(',')[1]});anhang.push(d);anhaenge()}
 function teile(q,r,b){
  T={q,r};vorschau(schnitt(b,r));$('teilt').hidden=false;$('schirm').setAttribute('aria-pressed','true');if(q.spur){q.spur.onended=()=>{if(T?.q===q){schirmaus();kurz('Die Freigabe ist beendet.')}};T.uhr=setInterval(()=>q.bild().then(b=>T?.q===q&&vorschau(schnitt(b,r))).catch(()=>{}),1000)}
- window.schirmbild=async()=>{if(anhang.some(d=>d.name==='Bildschirm.png'))return;const t=T;let z;try{z=schnitt(await q.bild(),r)}catch(e){if(T===t)schirmaus();throw Error(e.message===KEINS?KEINS:e.message+' Die Freigabe ist beendet.')}if(T!==t)throw Error(KEINS);vorschau(z);await haenge(z)}}
+ window.schirmbild=async()=>{if(anhang.some(d=>d.name==='Bildschirm.png'))return;const t=T;let z,o;try{const b=await q.bild();z=schnitt(b,r);o=lage_(b,r)}catch(e){if(T===t)schirmaus();throw Error(e.message===KEINS?KEINS:e.message+' Die Freigabe ist beendet.')}if(T!==t)throw Error(KEINS);vorschau(z);await haenge(z,o)}}
 function zeigen(b,quelle){
  let bleibt=false;const[B,H]=masse(b),c=el('canvas',{id:'foto',width:B,height:H,'aria-label':'Bildschirmfoto, Bereich mit der Maus aufziehen'}),x=c.getContext('2d'),grenze=(v,a,e)=>Math.max(a,Math.min(e,v));let r=null
  try{const g=JSON.parse(merke('bereich'));if(g&&g.B===B&&g.H===H&&g.b>8&&g.h>8)r={x:g.x,y:g.y,b:g.b,h:g.h}}catch{}
@@ -35,7 +36,7 @@ function zeigen(b,quelle){
  ganz.onclick=()=>{r=null;mal()}
  const fertig=()=>{if(r)Object.assign(r,{B,H});merke('bereich',r?JSON.stringify(r):'')}
  ok.onclick=()=>{fertig();bleibt=true;$('fenster').close();teile(quelle,r,b);$('frage').focus()}
- einmal.onclick=mit(async()=>{fertig();einmal.disabled=ok.disabled=true;try{await haenge(schnitt(b,r));$('fenster').close();if(!$('frage').value.trim()){$('frage').value=TEXT;hoch()}$('frage').focus()}finally{einmal.disabled=ok.disabled=false}})
+ einmal.onclick=mit(async()=>{fertig();einmal.disabled=ok.disabled=true;try{await haenge(schnitt(b,r),lage_(b,r));$('fenster').close();if(!$('frage').value.trim()){$('frage').value=TEXT;hoch()}$('frage').focus()}finally{einmal.disabled=ok.disabled=false}})
  const d=fenster('Bildschirm zeigen',[t,c],[el('button',{onclick:()=>$('fenster').close()},'Abbrechen'),ganz,einmal,ok]);d.addEventListener('close',()=>{if(!bleibt)quelle.zu();if(c.isConnected)d.replaceChildren()},{once:true});mal();ok.focus()}
 const los=mit(start);$('schirm').onclick=los;$('teilaus').onclick=()=>schirmaus();addEventListener('pagehide',()=>schirmaus());addEventListener('keydown',e=>{if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='b'&&!AMHANDY){e.preventDefault();los()}})
 }

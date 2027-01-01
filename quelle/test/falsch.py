@@ -18,6 +18,7 @@ def antwort(ms,mt):
     if 'Kaputt' in f:return 'Hier:\n```html datei=kaputt.html\n<!doctype html><body><h1>Kaputt</h1><script>\nlet a=1\ngibtsnicht()\n</script></body>\n```','stop'
     if 'rot' in f:return 'Jetzt rot.\n```aenderung datei=spiel.html\n<<<<<<< SEARCH\n  background:blue\n=======\n  background:red\n>>>>>>> REPLACE\n```','stop'
     if 'passt nicht' in f:return '```aenderung datei=spiel.html\n<<<<<<< SEARCH\ngibt es nicht\n=======\nx\n>>>>>>> REPLACE\n```','stop'
+    if 'Wo klicke' in f:return 'Oben rechts auf das Zahnrad.\n```zeigen\n[{"bbox_2d":[800,100,900,200],"label":"Hier <b>klicken"},{"bbox_2d":[5,5,2000,9],"label":"falsch"}]\n```','stop'
     if 'Spiel' in f:return 'Hier ist dein Spiel.\n\n```html datei=spiel.html\n<!doctype html><html><style>\nbody{margin:0;color:#fff;font:30px sans-serif;\n  background:blue\n}</style><body>Flugspiel\n<script>localStorage.setItem("a",1);fetch("http://127.0.0.1:8132/api/chats").then(r=>document.title="LECK").catch(()=>0)</script></body></html>\n```\nViel Spaß!','stop'
     return '## Überschrift\nDas ist **fett** mit `code`.\n\n- eins\n- zwei\n  - innen\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```cpp\nvoid setup(){}\n```\n<img src=x onerror=alert(1)> SYS:'+str('Pro Micro' in ms[0]['content'])+' N:'+str(len(ms)),'stop'
 class H(BaseHTTPRequestHandler):

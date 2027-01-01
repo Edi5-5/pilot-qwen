@@ -19,5 +19,8 @@ def fall(name,**k):
     x=neu();wach(x);W.t+=40;x.vomhandy();W.__dict__.update(k.get('w',{}));ok(name,lauf(x,4000,k.get('rate',0),b=k.get('b'),s=k.get('s')));return x
 fall('Qwen arbeitet',b=True);fall('Spiel läuft',s=True);fall('Download läuft',rate=2_000_000);fall('Bildschirm offen',w=dict(sperre=False));fall('Sperre unbekannt',w=dict(sperre=None));fall('Programm hält wach',w=dict(bl=['x']));fall('unbekannt, was wach hält',w=dict(bl=None));fall('Update läuft',w=dict(ar='rpm-ostree'))
 x=neu();wach(x);W.t+=40;x.vomhandy();W.t+=100;W.tat=W.t;lauf(x,60);W.tat=W.t;ok('jemand war am PC: nie mehr von selbst aus',lauf(x,9000) and not x.geweckt)
-x=neu();wach(x);W.t+=40;W.tat=W.t;ok('schon jemand da: Handy zählt nicht',not x.vomhandy());x=neu();wach(x);W.t+=400;ok('Handy erst später: zählt nicht',not x.vomhandy());x=neu();wach(x);W.tat=None;ok('unbekannt: zählt nicht',not x.vomhandy());W.tat=0
+x=neu();wach(x);W.t+=40;W.tat=W.t;ok('schon jemand da: Handy zählt nicht',not x.vomhandy());x=neu();wach(x);W.t+=400;ok('Handy erst später: zählt nicht',not x.vomhandy());x=neu();wach(x);W.tat=None;W.sperre=None;ok('unbekannt: zählt nicht',not x.vomhandy())
+x=neu();wach(x);W.tat=None;W.t+=40;ok('KDE ohne Ruhezeit, gesperrt: Handy zählt',x.vomhandy());ok('und er schläft wieder ein',lauf(x,1800)=='')
+x=neu();wach(x);W.tat=None;W.t+=40;x.vomhandy();W.sperre=False;lauf(x,60);W.sperre=True;ok('KDE, jemand hat entsperrt: bleibt an',lauf(x,9000) and not x.geweckt)
+x=neu();wach(x);W.tat=None;W.sperre=False;ok('KDE ohne Sperrbildschirm: Handy zählt nicht',not x.vomhandy());W.tat=0
 print(n[1],'von',n[0]);sys.exit(n[0]!=n[1])

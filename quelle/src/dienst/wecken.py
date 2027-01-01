@@ -34,6 +34,9 @@ def untaetig():
 def gesperrt():
     """Ist der Bildschirm gesperrt? None wenn unbekannt."""
     x=ruf('busctl','--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive');return {'b true':True,'b false':False}.get(x)
+def ruhig(seit):
+    """War seit diesem Zeitpunkt niemand am PC? KDE unter Wayland verrät die Ruhezeit nicht. Dann zählt der Sperrbildschirm: Er geht beim Schlafen zu und erst mit Passwort wieder auf."""
+    u=untaetig();return gesperrt() is True if u is None else u>=seit-2
 def sperren():
     """Programme, die den Schlaf gerade verhindern, zum Beispiel ein Video oder ein Download. None wenn unbekannt."""
     x=ruf('systemd-inhibit','--list','--no-legend','--no-pager')
@@ -63,16 +66,14 @@ class Waechter:
         """Das Handy meldet sich nach dem Wecken. Zählt nur kurz nach dem Aufwachen und wenn noch niemand am PC war."""
         t=s.z()
         if not s.wach or t-s.wach>300:return False
-        u=untaetig()
-        if u is None or u<t-s.wach-2:return False
+        if not ruhig(t-s.wach):return False
         s.geweckt=s.zuletzt=t;s.netz=(t,verkehr());return True
     def benutzt(s):s.zuletzt=s.z()
     def grund(s,beschaeftigt,spiel):
         """Leer heißt: darf schlafen. Sonst steht hier, warum der PC an bleibt."""
         t=s.z()
         if not s.geweckt:return 'nicht vom Handy geweckt'
-        u=untaetig()
-        if u is None or u<t-s.wach-2:s.geweckt=0.0;return 'jemand war am PC'      # ab jetzt gehört der PC wieder dem Menschen davor
+        if not ruhig(t-s.wach):s.geweckt=0.0;return 'jemand war am PC'      # ab jetzt gehört der PC wieder dem Menschen davor
         if beschaeftigt or spiel:s.benutzt();s.netz=(t,verkehr());return 'Qwen arbeitet oder ein Spiel läuft'
         if t-s.zuletzt<s.PAUSE:
             if t-s.zuletzt<s.PAUSE-120:s.netz=(t,verkehr())

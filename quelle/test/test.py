@@ -40,6 +40,10 @@ try:
     import base64;d=tu('datei',name='a.ino',inhalt=base64.b64encode('int geheimzahl=4711;'.encode()).decode());r=tu('senden',text='Was steht da',dateien=[d['id']]);warte(r);ok('Datei kommt an','4711' in str([q for q in S()['anfragen'] if 'Was steht' in str(q)][0]));ok('Binärdatei abgelehnt','fehler' in tu('datei',name='x.bin',inhalt=base64.b64encode(b'\0\1\2\0').decode()))
     png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');d=tu('datei',name='b.png',inhalt=base64.b64encode(png).decode());r=tu('senden',text='Bild da',dateien=[d['id']]);warte(r);ok('Bild kommt an','image_url' in str(S()['anfragen']))
     p=tu('projekt',name='Stick',anweisung='Immer Rev 3');r=tu('senden',text='Hallo P',projekt=p['id']);warte(r);ok('Projekt gilt','Immer Rev 3' in S()['anfragen'][-2]['messages'][0]['content'] or 'Immer Rev 3' in str(S()['anfragen'][-3:]))
+    # Große Dateien
+    dat=lambda t:tu('datei',name='gross.txt',inhalt=base64.b64encode(t.encode()).decode())['id']
+    r=tu('senden',text='Was steht ganz unten',dateien=[dat('Ein ganz normaler Satz. '*3000+'ENDMARKE')]);x=warte(r);z=g('/api/chat?id='+r['chat']);ok('große Datei kommt ganz an',x['status']=='fertig' and any('ENDMARKE' in str(q['messages']) and 'gekürzt' not in str(q['messages'][-1]) for q in S()['anfragen'][-2:]) and 'zu groß' not in z['nachrichten'][-1].get('hinweis',''),x);ok('langer Chat: Titel ohne KI',z['titel']=='Was steht ganz unten',z['titel'])
+    r=tu('senden',text='Zahlen prüfen',dateien=[dat('12345;67890\n'*9000)]);x=warte(r);z=g('/api/chat?id='+r['chat']);q=S()['anfragen'][-1];i=str(q['messages']);ok('zu große Datei: gekürzt mit Hinweis und passt in den Kontext',x['status']=='fertig' and 'nur den Anfang' in z['nachrichten'][-1].get('hinweis','') and sum(x.isdigit() for x in i)+q['max_tokens']<32768,(z['nachrichten'][-1],q['max_tokens']))
     # Langes Gespräch wird zusammengefasst
     setz(geladen=8192);vor=len(S()['anfragen'])
     for i in range(7):r=tu('senden',chat=r['chat'],text='Hallo '+str(i)+' wort '*1100);x=warte(r)

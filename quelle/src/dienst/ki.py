@@ -11,10 +11,10 @@ def frei():
     try:return int(sp.run(['nvidia-smi','--query-gpu=memory.free','--format=csv,noheader,nounits'],capture_output=True,text=True,timeout=8).stdout.split()[0])
     except (OSError,ValueError,IndexError,sp.SubprocessError):return 0
 def wege(moe,kontext,platz):
-    """Der Reihe nach probiert, schnell zuerst. Gemessen auf einer 5060 Ti mit 16 GB: Alles außer dem Zwischenspeicher für die Experten braucht bei 32768 Kontext rund 6400 MiB samt Reserve."""
-    grund=['--cache-ram','0','--checkpoint-min-step','512']
+    """Der Reihe nach probiert, schnell zuerst. Gemessen auf einer 5060 Ti mit 16 GB: Alles außer dem Zwischenspeicher für die Experten braucht bei 32768 Kontext rund 6400 MiB samt Reserve, je weitere 32768 etwa 500 mehr."""
+    grund=['--cache-ram','0','--checkpoint-min-step','512','--flash-attn','on','--cache-type-k','q8_0','--cache-type-v','q8_0']
     if not moe:return [grund+['--fit','on']]
-    n=min(9000,(platz or 10500)-6400-max(0,kontext-32768)//20);basis=grund+['--cpu-moe','--ubatch-size','4096','--batch-size','4096']
+    n=min(9000,(platz or 10500)-6400-max(0,kontext-32768)*500//32768-(400 if kontext>131072 else 0));basis=grund+['--cpu-moe','--ubatch-size','4096','--batch-size','4096']
     return [basis+['--moe-cache-mib',str(x)] for x in dict.fromkeys((n,n-1200,n-2800)) if x>=800]+[grund+['--cpu-moe']]
 class Fehler(Exception):pass
 def lader(url):return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Pilot-Qwen'}),timeout=60)

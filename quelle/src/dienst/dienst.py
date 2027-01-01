@@ -6,7 +6,7 @@ from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
 import archiv, handy, ki, netz, papier, spiel, sprache, staende, tresor, wecken
-VERSION=os.environ.get('PILOT_VERSION') or '1.9.0'
+VERSION=os.environ.get('PILOT_VERSION') or '1.10.0'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')
@@ -23,7 +23,8 @@ LM=os.environ.get('PILOT_LM','127.0.0.1:1234');WERK=os.environ.get('PILOT_WERKST
 WERKORDNER=Path(os.environ.get('PILOT_WERKORDNER') or next(iter(sorted((Path.home()/'Dokumente').glob('*/Qwen-Werkstatt'))),Path.home()/'Dokumente/Qwen-Werkstatt'))
 LMORDNER=[Path(os.environ['PILOT_LMORDNER'])] if os.environ.get('PILOT_LMORDNER') else None
 KEY=secrets.token_urlsafe(24);ID=re.compile(r'^[a-f0-9]{12}$')
-VORGABE=dict(kontext=32768,modell='',spielmodus=True,selbststart=True,wecken=False,nie=[],denken='low',anweisung='',archiv='',archiv_tage=30,suchschluessel='',handy=False)
+STUFEN=tuple(int(x) for x in os.environ.get('PILOT_STUFEN','131072,262144').split(','))   # gemessen auf 16 GB: 131072 ist nur 9 Prozent langsamer als 32768, der Wechsel auf 262144 dauert gut eine Minute
+VORGABE=dict(kontext=32768,auto=True,modell='',spielmodus=True,selbststart=True,wecken=False,nie=[],denken='low',anweisung='',archiv='',archiv_tage=30,suchschluessel='',handy=False)
 SPERRE=threading.RLock()
 class Nein(Exception):pass            # Meldung für die Anzeige
 class Halt(Exception):pass            # angehalten
@@ -178,9 +179,11 @@ def lmstudio_raeumen():
         for m in frag(LM,'GET','/api/v1/models',zeit=3).get('models',[]):
             for i in m.get('loaded_instances') or []:frag(LM,'POST','/api/v1/models/unload',dict(instance_id=i['id']),60)
     except (Weg,Nein):pass
+def grund_kontext():
+    e=einst();return STUFEN[0] if e['auto'] and eigen() else e['kontext']
 UMBAU=threading.Lock()
 def lms():return shutil.which('lms') or next((str(p) for p in (Path.home()/'.lmstudio/bin/lms',Path.home()/'.cache/lm-studio/bin/lms') if p.exists()),'')
-def qwen_an(neu=False):
+def qwen_an(neu=False,kontext=0):
     """Modell laden, mit dem eingestellten Kontext. neu=True stellt ein zu klein geladenes Modell um."""
     with UMBAU:
         q=nachsehen()
@@ -197,7 +200,7 @@ def qwen_an(neu=False):
                 else:raise Nein('Die KI ist noch nicht eingerichtet, und LM Studio antwortet nicht.' if MOTOR else 'LM Studio ist nicht erreichbar.')
             if not QWEN['modell']:raise Nein('Auf diesem PC ist kein Modell vorhanden.')
             if QWEN['geladen'] and neu:frag(lmort(),'POST','/api/v1/models/unload',dict(instance_id=QWEN['instanz']),120)
-            if neu or not QWEN['geladen']:frag(lmort(),'POST','/api/v1/models/load',dict(model=QWEN['modell'],context_length=einst()['kontext']),600)
+            if neu or not QWEN['geladen']:frag(lmort(),'POST','/api/v1/models/load',dict(model=QWEN['modell'],context_length=kontext or grund_kontext()),600)
             nachsehen()
         except (Nein,Weg,sp.SubprocessError,OSError) as ex:QWEN['fehler']='Qwen ließ sich nicht starten: '+str(ex)[:300];raise Nein(QWEN['fehler'])
         finally:QWEN['zustand']=''
@@ -264,7 +267,7 @@ def vorspann(c):
     p=next((p for p in projekte() if p['id']==c.get('projekt')),None)
     if p:
         t+='\n\nProjekt '+p['name']+':\n'+p.get('anweisung','')[:6000]
-        for d in p.get('dateien',[]):t+='\n\nDatei '+d['name']+':\n'+dateitext(d)[:12000]
+        for d in p.get('dateien',[]):t+='\n\nDatei '+d['name']+':\n'+dateitext(d)[:max(12000,(QWEN['kontext'] or 0)//2)]
     return t
 def dateitext(d):
     try:return rohlies(anhangdatei(d['id']+'.txt')).decode('utf8')
@@ -298,6 +301,22 @@ def verlauf(c,bis,lauf):
     while sum(laenge(m['content']) for m in ms)>platz and len(ms)>2:ms.pop(1)
     while len(ms)>1 and ms[1]['role']=='assistant':ms.pop(1)
     return ms,sum(laenge(m['content']) for m in ms)
+
+ZU_GROSS=[10**9]                                                       # kleinste Stufe, die auf dieser Karte nicht ging
+def reicht(k):return k-min(7000,k//3)
+def naechste(c,bis):
+    """Welche Kontextstufe braucht dieser Chat? 0 heißt, die jetzige reicht oder es gibt keine größere."""
+    jetzt=QWEN['kontext']
+    if not (eigen() and einst()['auto'] and jetzt):return 0
+    l=weg(c,bis);z=c.get('kurz');k=next((i+1 for i,m in enumerate(l) if z and m['id']==z['bis']),0);frisch=[m['id'] for m in l if any(d['name']==SCHIRM for d in m.get('dateien',[]))][-2:]
+    n=schaetz(vorspann(c))+(schaetz(z['text']) if k else 0)+sum(laenge(inhalt(m if m['id'] in frisch else dict(m,dateien=[d for d in m.get('dateien',[]) if d['name']!=SCHIRM]),400000)) for m in l[k:])
+    if n<=reicht(jetzt):return 0
+    g=[x for x in STUFEN if jetzt<x<ZU_GROSS[0]];return next((x for x in g if reicht(x)>=n),g[-1] if g else 0)
+def erweitern(ziel):
+    """Eine Stufe höher laden. Passt sie nicht auf die Karte, bleibt alles wie vorher. Zurück geht es erst beim nächsten Start, nicht bei jedem Chatwechsel."""
+    alt=QWEN['kontext']
+    try:qwen_an(True,ziel)
+    except Nein:ZU_GROSS[0]=ziel;qwen_an(True,alt);QWEN['fehler']=''
 
 # ---------------------------------------------------------------- Ein Lauf: eine Antwort von Qwen
 BAHN=threading.Lock();LAEUFE={}
@@ -390,6 +409,10 @@ class Lauf:
                 if s.raum:s.spurprobe()
                 frage=s.c['nachrichten'][m['vor']]
                 if s.suche and not frage.get('quellen'):s.finde(frage)
+                ziel=naechste(s.c,m['vor'])
+                if ziel:
+                    m['phase']='erweitern';erweitern(ziel)
+                    if s.ende:raise Halt()
                 m['phase']='lesen';ms,lang=verlauf(s.c,m['vor'],s)
                 if s.leer and isinstance(ms[-1]['content'],str):ms[-1]=dict(ms[-1],content='Die App hat eben im Internet gesucht und nichts Brauchbares gefunden. Sag das in einem Satz, rate keine aktuellen Angaben und hilf nur mit dem, was du sicher weißt.\n\n'+ms[-1]['content'])
                 titel=lambda:s.c.get('titel_auto') and len(weg(s.c,m['id']))==2 and s.titel(frage)
@@ -696,7 +719,8 @@ def t_einstellung(b):
         if set(b)!={'anweisung'}:raise Nein('Das geht nur außerhalb vom Berichtsheft.')
         schreib(DATEN/'eigenes.json',dict(anweisung=text_(b,'anweisung',8000)));return
     e=einst()
-    if 'kontext' in b and b['kontext'] in (8192,16384,24576,32768,49152,65536):e['kontext']=b['kontext']
+    if b.get('kontext')=='auto':e['auto']=True
+    elif b.get('kontext') in (8192,16384,24576,32768,49152,65536,98304,131072,262144):e['kontext']=b['kontext'];e['auto']=False
     if 'spielmodus' in b:e['spielmodus']=bool(b['spielmodus'])
     if 'anweisung' in b:e['anweisung']=text_(b,'anweisung',4000)
     if b.get('denken') in ('off','low','high'):e['denken']=b['denken']
@@ -835,7 +859,7 @@ def zeige_chat(i):
     c=chat(i);l=weg(c);return dict(id=c['id'],titel=c['titel'],projekt=c.get('projekt',''),fest=bool(c.get('fest')),archiv=c['id'] in archivliste(),kurz=(c.get('kurz') or {}).get('bis',''),nachrichten=[zeige_m(c,m) for m in l],staende=[] if innen() else [{k:v for k,v in s.items() if k!='code'} for s in staende.aus(l)])
 def stand():
     w=next((l for l in LAEUFE.values() if l.m.get('status')=='laeuft'),None);z=lies(DATEN/'tokens.json',{})
-    return dict(qwen={k:QWEN[k] for k in ('da','geladen','kontext','name','zustand','fehler','bilder')},soll=einst()['kontext'],spiel=dict(name=MODUS.name,seit=time.time()-MODUS.seit) if MODUS.aktiv() else None,spielfehler=MODUS.fehler,
+    return dict(qwen={k:QWEN[k] for k in ('da','geladen','kontext','name','zustand','fehler','bilder')},soll=grund_kontext(),spiel=dict(name=MODUS.name,seit=time.time()-MODUS.seit) if MODUS.aktiv() else None,spielfehler=MODUS.fehler,
         lauf=dict(chat='' if w.raum else w.c['id'],id='' if w.raum else w.m['id'],phase=w.m.get('phase',''),seit=time.time()-w.m.get('beginn',time.time())) if w else None,werkstatt=dict(WERKSTAND),tokens=dict(heute=z.get(time.strftime('%Y-%m-%d'),0),gesamt=sum(z.values())),version=VERSION,sprache=SPRACHE.lage(),ki=MOTOR.lage() if MOTOR else None,heft=dict(da=TRESOR.da(),offen=TRESOR.offen(),claude=TRESOR.claude()))
 
 # ---------------------------------------------------------------- Webdienst

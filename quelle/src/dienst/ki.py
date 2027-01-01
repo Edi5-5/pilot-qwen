@@ -100,7 +100,7 @@ class Motor:
         return a
     def laeuft(s):return s.p is not None and s.p.poll() is None and bool(s.modell)
     def zeile(s,m,kontext,port,art):
-        a=[str(s.programm()),'--model',str(m['pfad']),'--ctx-size',str(kontext),'--host','127.0.0.1','--port',str(port),'--parallel','1','--threads',str(kerne()),'--jinja','--offline','--no-webui','--log-disable']+art
+        a=[str(s.programm()),'--model',str(m['pfad']),'--ctx-size',str(kontext),'--host','127.0.0.1','--port',str(port),'--parallel','1','--threads',str(kerne()),'--jinja','--offline','--no-webui']+art
         return a+(['--mmproj',str(m['auge'])] if m['auge'] else [])
     def an(s,name,kontext):
         m=s.finde(name) or next(iter(s.modelle()),None)

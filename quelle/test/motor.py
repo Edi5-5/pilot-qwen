@@ -31,7 +31,7 @@ lauf=lambda r:g(f"/api/lauf?chat={r['chat']}&id={r['nachricht']}");fertig=lambda
 P=start()
 try:
     ok('KI startet mit der App',bis(lambda:g('/api/stand')['qwen']['geladen']),g('/api/stand')['qwen']);st=[x for x in log() if 'start' in x]
-    ok('zu wenig Platz: sparsamer noch einmal',len(st)==2 and '2900' in st[1]['start'] and '4100' in st[0]['start'],st);a=' '.join(st[-1]['start']);ok('Modell, Augen, Kontext',' --ctx-size 32768 ' in a and 'mmproj-Qwen4' in a and '--log-disable' in a and '--host 127.0.0.1' in a,a)
+    ok('zu wenig Platz: sparsamer noch einmal',len(st)==2 and '2900' in st[1]['start'] and '4100' in st[0]['start'],st);a=' '.join(st[-1]['start']);ok('Modell, Augen, Kontext',' --ctx-size 32768 ' in a and 'mmproj-Qwen4' in a and '--host 127.0.0.1' in a,a)
     ok('LM Studio hat die Karte freigegeben',json.loads(roh(9274,'GET','/S')[1])['geladen']==0);q=g('/api/stand')['qwen'];ok('Anzeige',q['kontext']==32768 and q['bilder'] and q['name']=='Qwen4 35B A3B',q)
     pid=st[-1]['pid'];port=int(st[-1]['start'][st[-1]['start'].index('--port')+1]);ok('Motor selbst ist verschlossen',roh(port,'POST','/v1/chat/completions',dict(messages=[dict(role='user',content='x')]))[0]==401);ok('Schlüssel nicht in der Befehlszeile','api-key' not in a)
     ok('Webseiten kommen nicht an die KI',roh(8174,'GET','/api/v1/models',kopf={'Origin':'https://boese.de'})[0]==403 and roh(8174,'GET','/api/v1/models',host='boese.de:8174')[0]==403 and roh(8174,'GET','/api/v1/models')[0]==200)

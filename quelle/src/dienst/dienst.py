@@ -707,8 +707,14 @@ class Lauf:
                 if not taten and not ab:
                     if letzt and letzt[0] is False and gleich<4 and geaendert:
                         ms+=[dict(role='assistant',content=roh),dict(role='user',content='Die Prüfung meldet immer noch Fehler, du bist noch nicht fertig:\n'+werkbank.kuerze(letzt[2],3000)+'\nBehebe sie mit den Blöcken.')];gleich+=1;werk.append(dict(text=text,taten=[]));continue
-                    if o.art()=='godot' and geaendert and letzt and letzt[0] is True and abnahme<2 and gesehen<len(geaendert):
+                    if o.art()=='godot' and geaendert and letzt and letzt[0] is True and abnahme<4 and gesehen<len(geaendert):
                         abnahme+=1;x=fotos('Bevor du fertig bist, nimm das Spiel selbst ab. Der Auftrag war: „'+frage['text'][:2000]+'“\nSieh dir jedes Foto genau an, wie jemand, der es zum ersten Mal öffnet: Ist das Wichtige zu sehen, ist etwas abgeschnitten, leer, verdeckt, zu dunkel oder falsch beschriftet? Passt es zum Auftrag? Findest du einen echten Mangel, behebe ihn jetzt mit Blöcken. Ist alles gut, antworte ohne Block mit der Zusammenfassung und beschreib nur, was wirklich so zu sehen ist.')
+                        if isinstance(x,list):                                   # ein zweiter, unbefangener Blick: Wer gerade gebaut hat, übersieht gern die eigenen Fehler
+                            s.nebenbei=True
+                            try:k=s.sammle([dict(role='user',content=[dict(type='text',text='Das sind Fotos aus einem Spiel, das jemand anderes gebaut hat. Gewünscht war: „'+frage['text'][:2000]+'“\n'+x[0]['text'].split('\n',2)[-1]+'\nBeschreib je Foto in einem Satz, was wirklich zu sehen ist. Nenne danach höchstens 4 Mängel, die man auf den Fotos sieht: etwas fehlt, schwebt, steckt ineinander, ist verdeckt, abgeschnitten, unlesbar, zu dunkel oder nur ein einfacher Kasten, wo eine Figur sein soll. Nichts dazuerfinden. Gibt es keinen, schreib als letzte Zeile FERTIG.')]+x[1:])],1500,'low' if s.denken!='off' else 'off')
+                            finally:s.nebenbei=False
+                            if k:
+                                gut_=bool(re.search(r'\bFERTIG\W*$',k));x[0]['text']+='\n\nEin unbefangener zweiter Blick auf dieselben Fotos sagt:\n'+k[:2500]+('' if gut_ else '\nBehebe die Mängel, die stimmen. Beschreib in der Zusammenfassung nichts, was hier als fehlend genannt ist, und sag ehrlich, was offen bleibt.');werk[-1]['taten'].append(dict(art='bild',was='Zweiter Blick: '+('keine Mängel gesehen' if gut_ else 'noch Mängel gesehen'),gut=gut_,mehr=werkbank.kuerze(k,4000)))
                         if x:
                             if text:werk.insert(len(werk)-1,dict(text=text,taten=[]))
                             ms+=[dict(role='assistant',content=roh),dict(role='user',content=x)];s.speichern(True);continue

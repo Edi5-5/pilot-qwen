@@ -7,6 +7,7 @@ def antwort(ms,mt):
     if 'Was muss im Internet' in f and 'Testspiel' in f:return '{"seite":"","suche":"Testspiel Update","aktuell":true,"spiel":"War Testspiel"}','stop'
     if 'Was muss im Internet' in f and 'regnet' in f:return '{"seite":"","suche":"Wetter Testdorf","wetter":"Testdorf"}','stop'
     if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
+    if 'Das sind Fotos aus einem Spiel' in f:return 'Foto 1 zeigt eine graue Fläche.\nDas Büro fehlt.','stop'
     if 'nimm das Spiel selbst ab' in f:return 'Auf den Fotos ist das Spiel zu sehen, fertig.','stop'
     if 'Auftrag: Klangprobe' in f:return 'Erst die Töne.\n```musik datei=ton/falsch\ntrompeterl: C4\n```\n```musik datei=ton/thema.ogg\nschleife\nspieluhr: C5:1 E5:1\n```\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tvar s: AudioStreamWAV = load("res://ton/thema.wav")\n\tKlang.spiele(self, s)\n\tprint("SCHLEIFE ", s.loop_mode, " ", snappedf(s.get_length(), 0.1))\n```','stop'
     if 'Male ein Karussell' in f:return 'Gern.\n```bild titel=Karussell format=quer\nan old carousel at night\n```\n```bild titel=Schnee vorlage=Karussell\nmake it snowy\n```','stop'

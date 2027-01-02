@@ -140,7 +140,13 @@ def fachseiten(text):
     if re.search(r'pro[ -]?micro|atmega32u4|32u4',text,re.I):out.append(('https://learn.sparkfun.com/tutorials/pro-micro--fio-v3-hookup-guide/all','SparkFun-Anleitung zum Pro Micro'))
     return out[:3]
 def fach(text,worte):
-    l=fachseiten(text);return [dict(titel=n,url=u,text=auszug(klar(t),worte),kurz='') for (u,n),t in zip(l,parallel(l,lambda x:hole(x[0]))) if t]
+    def eine(u,n,t):
+        x=klar(t or '');y=''
+        if 'class_' in u:y='Konstanten und Eigenschaften (Name = Wert): '+', '.join(dict.fromkeys(re.sub(r'\s+',' ',z).strip('# ') for z in x.split('\n') if re.search(r'\b[A-Z][A-Z0-9_]{3,} = -?\d+',z) and len(z)<90))[:1500]+'\n'
+        if 'pro-micro' in u:y=PRO_MICRO
+        return dict(titel=n,url=u,text=y+auszug(x,worte),kurz='')
+    l=fachseiten(text);return [eine(u,n,t) for (u,n),t in zip(l,parallel(l,lambda x:hole(x[0]))) if t]
+PRO_MICRO='Anschlüsse am Pro Micro (ATmega32U4), von der App fest hinterlegt: 9 analoge Eingänge, A0 bis A3 sowie A6 = Pin 4, A7 = Pin 6, A8 = Pin 8, A9 = Pin 9, A10 = Pin 10. PWM: 3, 5, 6, 9, 10. Interrupts: 0, 1, 2, 3, 7. I2C: SDA = 2, SCL = 3.\n'
 technik=lambda t:bool(re.search(r'\b(arduino|pro[ -]?micro|atmega\w*|godot|gdscript|python|linux|esp32|javascript)\b',t,re.I))
 def stack(englisch,worte):
     """Fragen und Antworten von Technikern, auf Englisch. Ohne Konto sind 300 Abfragen am Tag frei."""

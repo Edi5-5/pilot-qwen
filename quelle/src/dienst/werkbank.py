@@ -205,6 +205,8 @@ class Ordner:
         m=re.search(r'PRUEFER FERTIG (\d+) (\d+)',b);sonst=re.sub(r'(?m)^(PRUEFER|PROBE ).*\n?','',sonst).strip()
         if (z/'haupt.gd').is_file() and '# Hauptszene. Alles Weitere wird hier im Code aufgebaut.' in (h:=(z/'haupt.gd').read_text('utf8','replace')) and len(h)<500:sonst=('AUFFÄLLIG: haupt.gd ist noch die leere Vorlage, vom Spiel ist nichts zu sehen\n'+sonst).strip()
         if f:return False,'Das Spiel hat Fehler',('\n'.join(f)[:9000]+('\n\nAusgabe vom Spiel:\n'+sonst if sonst else ''))
+        fehlen=s.fehlende()
+        if fehlen:return False,'Dateien fehlen, die das Spiel laden will','\n'.join(fehlen[:20])+'\nHol oder erzeuge sie, oder nimm die Zeile heraus. Ein stiller Ersatz im Code zählt nicht als fertig.'
         proben=re.findall(r'(?m)^PROBE (probe_\w+): (.*)$',b);schlecht=[a+': '+x for a,x in proben if x!='gut'];begonnen=re.findall(r'(?m)^PROBE BEGINNT (\w+)',b)
         if rc2 is None and not abbruch():return False,'Das Spiel oder eine Probe hängt','Nach 90 Sekunden war es noch nicht fertig'+(', zuletzt lief '+begonnen[-1] if begonnen else '')+'. Such nach einer Schleife ohne Ende oder nach einem await, das nie kommt.'
         if not m:return False,'Das Spiel beendet sich gleich wieder','Es lief nicht bis zum Ende der Probe (Rückgabewert '+str(rc2)+').\n'+sonst
@@ -235,6 +237,17 @@ class Ordner:
         f=s.b/'fotos'/n
         if not re.fullmatch(r'\d{8}-\d{1,2}\.png',n) or f.is_symlink() or not f.is_file():raise Fehler('Dieses Foto gibt es nicht mehr.')
         return f.read_bytes()
+    def fehlende(s):
+        """Im Code genannte Modelle, Töne und Bilder, die es im Ordner nicht gibt. Fehlt ein Modell, merkt das sonst niemand, wenn der Code still einen Kasten nimmt."""
+        da={f for f,_ in s.dateien()};out=[]
+        for f in sorted(da):
+            if not f.endswith('.gd'):continue
+            try:t=re.sub(r'(?m)^\s*#.*$','',s.lies(f))
+            except Fehler:continue
+            for n in dict.fromkeys(re.findall(r'["\']res://([^"\'%{}]+\.(?:glb|gltf|wav|ogg|mp3|png|jpg|webp|svg|tscn|tres|gd|gdshader))["\']',t)):
+                if n not in da and n!='proben.gd':out.append(f+' lädt res://'+n+', die Datei gibt es nicht'+(', hol sie mit dem Block hole' if n.startswith('modelle/') else ''))
+            if re.search(r'["\']res://modelle/',t) and not any(x.startswith('modelle/') and x.endswith('.glb') for x in da) and not any(x.startswith(f+' ') for x in out):out.append(f+' lädt Modelle aus res://modelle/, aber dort liegt keins. Hol sie mit dem Block hole')
+        return out
     def probenbuch(s,gut,schlecht):
         """Merkt sich, welche Proben schon einmal gut waren und wie sie aussahen. Liefert (still verschwundene, früher gute und jetzt schlechte, nach einem Fehlschlag geänderte)."""
         f=s.b/'proben.json';q=s.w/'proben.gd'

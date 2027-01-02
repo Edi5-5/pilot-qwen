@@ -6,7 +6,7 @@ from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
 import archiv, handy, ki, lesen, netz, papier, spiel, sprache, staende, tresor, wecken, werkbank
-VERSION=os.environ.get('PILOT_VERSION') or '1.12.1'
+VERSION=os.environ.get('PILOT_VERSION') or '1.12.2'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')
@@ -258,6 +258,7 @@ Eine Datei anlegen oder ganz neu schreiben:
 ```cpp datei=Name.ino
 vollständiger Inhalt
 ```
+Ohne datei= in der ersten Zeile wird nichts gespeichert.
 Nur Stellen ändern (jede Stelle genau wie in der Datei und so lang, dass sie nur einmal vorkommt):
 ```aenderung datei=Name.ino
 <<<<<<< SEARCH
@@ -280,13 +281,16 @@ func probe_gegner_bewegt_sich() -> String:
 	var a: Vector3 = g.position
 	for i in 300: await get_tree().physics_frame
 	return "" if a.distance_to(g.position) > 0.5 else "Gegner steht still"
-Prüfe so immer: Gegner bewegen sich und kommen durch Türen und Gänge; offene Türen lassen durch, geschlossene sperren; Nichtstun verliert oder schafft das Ziel nicht geschenkt; die Uhr passt zur Dauer der Runde; Sieg, Niederlage und Neustart gehen; die Kamera steckt nicht in einer Wand und kippt beim Mausbewegen nicht weg. Gib Knoten dafür feste Namen und mach Zeiten mit Variablen verkürzbar. Meldet die App „AUFFÄLLIG“, geh dem nach.
+Prüfe so immer: Gegner bewegen sich und kommen durch Türen und Gänge; offene Türen lassen durch, geschlossene sperren; Nichtstun verliert oder schafft das Ziel nicht geschenkt; die Uhr passt zur Dauer der Runde; Sieg, Niederlage und Neustart gehen; die Kamera steckt nicht in einer Wand und kippt beim Mausbewegen nicht weg. Jede einfache Taktik ist eine eigene Probe über mehrere Runden und muss meistens verlieren: nichts tun, alles zu, alles an. Jeder Vorrat und jede Anzeige braucht eine Folge, zum Beispiel: Strom leer heißt Licht aus und Türen offen, und bei Licht aus sieht man die Figur an der Tür nicht. Starte dreimal neu und zähl nach: genau ein Spiel läuft, und es gibt nicht mehr Töne als beim ersten Mal. Wer verliert, soll vorher noch etwas dagegen tun können. Gib Knoten dafür feste Namen und mach Zeiten mit Variablen verkürzbar. Meldet die App „AUFFÄLLIG“, geh dem nach.
 - Ist das Spiel größer, schreib zuerst PLAN.md mit kleinen Etappen und hake sie ab. Mach je Auftrag eine Etappe fertig, die man schon spielen kann. Nenn am Ende, was als Nächstes dran ist.
 - Eine Aufgabe je Datei, höchstens etwa 250 Zeilen. Bau Szenen im Code mit Node.new() und add_child() auf. Die .tscn-Dateien lässt du klein, von Hand geschriebene große Szenen gehen leicht kaputt.
 - Es gibt keine Bilder und keine Tondateien. Baue Räume und Figuren aus einfachen Formen: in 3D MeshInstance3D mit BoxMesh, CylinderMesh, SphereMesh und StandardMaterial3D, in 2D _draw(). Stimmung machen Licht, Schatten, Nebel und Klang. Geräusche erzeugt klang.gd: Klang.ton(hz, sekunden, laut, ziel_hz), Klang.rauschen(sekunden, laut, dumpf), Klang.brummen(hz, laut), abspielen mit Klang.spiele(self, klang, db).
 - Der Renderer bleibt gl_compatibility, er funktioniert ohne SDFGI, SSAO und volumetrischen Nebel. Tasten fragst du mit Input.is_key_pressed oder in _unhandled_input ab, dann braucht project.godot keine Einträge.
 - Godot 4, nicht 3: signal.connect(funktion), await, @export, @onready, Node3D, CharacterBody3D mit velocity und move_and_slide() ohne Werte, Tween über create_tween(), instantiate(). In _draw() gezeichnetes erneuert queue_redraw(). Knoten, die es vielleicht nicht mehr gibt, prüfst du mit is_instance_valid().
-- Typen angeben (var x: int = 0). Die Bedienung steht auf Deutsch im Spiel. Es gibt ein Hauptmenü, ein Ende bei Sieg und Niederlage und einen Neustart.
+- Typen angeben (var x: int = 0). Kein := bei Werten aus Array, Dictionary oder load(), schreib dort den Typ hin.
+- Steht eine Datei schon, ändere nur Stellen mit aenderung, statt sie ganz neu zu schreiben, und lies sie nicht noch einmal, wenn du sie gerade geschrieben hast. Das spart viel Zeit.
+- Anzeigen wie Kamerabilder beschriftest du, und eine Probe vergleicht, ob sie den richtigen Raum zeigen.
+- Die Bedienung steht auf Deutsch im Spiel. Es gibt ein Hauptmenü, ein Ende bei Sieg und Niederlage und einen Neustart.
 - Lehnt sich das Spiel an ein bekanntes an, übernimm nur die Spielidee. Figuren, Namen und Geschichte sind eigene.'''
 REGELN_HEFT='''Du bist Qwen und läufst auf dem eigenen PC des Menschen, der dir schreibt. Dieser Mensch macht eine Ausbildung. Hier geht es um das Berichtsheft, die Berufsschule und die Ausbildung. Antworte auf Deutsch, in der Du-Form, kurz und verständlich. Schreibst du einen Bericht, dann nur den fertigen Text, ohne Einleitung und ohne Nachfrage am Ende. Verwende nur Tätigkeiten, Zeiten und Themen, die dir genannt wurden. Erfinde nichts dazu, und frag nach, wenn etwas Wichtiges fehlt. Die Regeln und Musterberichte unten zeigen, wie die Berichte aussehen sollen: Übernimm Aufbau, Ton und Länge, aber nie den Inhalt der Muster.
 Die App speichert jede deiner Antworten auf Wunsch als PDF oder Word. Will der Mensch so eine Datei, schreibe nur ihren fertigen Inhalt mit einer Überschrift, ohne Anleitung, Code oder Hinweis, dass du keine Dateien erstellen kannst.'''
@@ -604,7 +608,7 @@ class Lauf:
         def auftrag():
             x=lage(max(1500,(QWEN['kontext'] or 8192)//3))+'\n\nAuftrag: '
             return dict(wurzel,content=x+wurzel['content'] if isinstance(wurzel['content'],str) else [dict(wurzel['content'][0],text=x+wurzel['content'][0]['text'])]+wurzel['content'][1:])
-        ms=vorher+[auftrag()];dran=len(ms)
+        ms=vorher+[auftrag()];dran=len(ms);lose={}
         def schluss(t):
             n=list(dict.fromkeys(geaendert));m['text']=t.strip();h=[]
             if letzt and letzt[0] is True:h.append('Geprüft: '+letzt[1]+'.')
@@ -629,6 +633,7 @@ class Lauf:
                 if not roh.strip():
                     if denken=='off':raise Nein('Qwen hat nichts geschrieben. Versuch es noch einmal.')
                     denken='off';continue
+                if all(a=='ohne' for a,_,_ in taten) and taten and lose:taten=[]   # schon einmal nachgefragt, dann war es ein Beispiel
                 if not taten and not ab:
                     if letzt and letzt[0] is False and gleich<4 and geaendert:
                         ms+=[dict(role='assistant',content=roh),dict(role='user',content='Die Prüfung meldet immer noch Fehler, du bist noch nicht fertig:\n'+werkbank.kuerze(letzt[2],3000)+'\nBehebe sie mit den Blöcken.')];gleich+=1;werk.append(dict(text=text,taten=[]));continue
@@ -647,6 +652,11 @@ class Lauf:
                             m['phase']='ausfuehren';rc,t=o.starte(x,aus)
                             if s.ende:raise Halt()
                             zurueck.append('$ '+x+'\n'+werkbank.kuerze(t)+('\n(nach 20 Sekunden beendet)' if rc is None else '\n(Rückgabewert '+str(rc)+')'));tat('starte',x.split('\n')[0],rc==0,t or '(keine Ausgabe)')
+                        elif art=='ohne':
+                            k=len(lose)+1;lose[k]=x;tat('datei','Codeblock ohne Dateiname, Qwen wird nach dem Namen gefragt',False);zurueck.append('Dein Codeblock %d (%s, beginnt mit „%s“) hat keinen Dateinamen und ist NICHT gespeichert. Schreib ihn nicht noch einmal, nenn mir nur den Namen:\n```benenne\n%d: Name.endung\n```\nWar er nur ein Beispiel, lass das weg.'%(k,n,next((z.strip() for z in x.split('\n') if z.strip()),'')[:80],k))
+                        elif art=='benenne':
+                            if int(x) not in lose:raise werkbank.Fehler('Einen offenen Block mit der Nummer '+x+' gibt es nicht.')
+                            o.schreib(n,lose[int(x)]);geaendert.append(n);neu=True;tat('datei',n+' gespeichert, '+str(lose.pop(int(x)).count('\n')+1)+' Zeilen')
                         elif art=='pruefe':neu=True
                     except (werkbank.Fehler,OSError) as ex:
                         t=str(ex) if isinstance(ex,werkbank.Fehler) else 'Das ging nicht: '+(ex.strerror or 'Fehler');zurueck.append('Fehler bei '+(n or art)+': '+t);tat(art,n or x[:80],False,t)

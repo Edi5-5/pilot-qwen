@@ -8,6 +8,8 @@ def antwort(ms,mt):
     if 'Was muss im Internet' in f and 'regnet' in f:return '{"seite":"","suche":"Wetter Testdorf","wetter":"Testdorf"}','stop'
     if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
     if 'Auftrag: Geist' in f:return 'Los.\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tgibts_nicht()\n```','stop'
+    if 'Auftrag: Namenlos' in f:return 'Hier der Code.\n```python\n'+'\n'.join('a%d=1'%i for i in range(15))+'\n```','stop'
+    if 'hat keinen Dateinamen' in f:return 'Gut.\n```benenne\n1: viele.py\n```','stop'
     if 'Das Spiel hat Fehler' in f:return 'Ich behebe es.\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tprint("hallo")\n```','stop'
     alles=' '.join(str(m['content']) for m in ms)
     if 'Prüfe deine Antwort streng' in f and 'Ewig' in alles:return 'Der Rand stimmt nicht.','stop'

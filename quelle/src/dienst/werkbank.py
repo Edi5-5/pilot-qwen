@@ -200,6 +200,7 @@ class Ordner:
         if not f:f=[x for x in fehlerzeilen(a) if 'SCRIPT ERROR' in x or 'Parse' in x or 'res://' in x]
         sonst='\n'.join(x for x in b.split('\n') if x.strip() and not x.startswith('Godot Engine') and not re.match(r'\s+(at:|GDScript backtrace|\[\d)|(SCRIPT |USER )?(ERROR|WARNING)',x))[:1500]
         m=re.search(r'PRUEFER FERTIG (\d+) (\d+)',b);sonst=re.sub(r'(?m)^(PRUEFER|PROBE ).*\n?','',sonst).strip()
+        if (z/'haupt.gd').is_file() and '# Hauptszene. Alles Weitere wird hier im Code aufgebaut.' in (h:=(z/'haupt.gd').read_text('utf8','replace')) and len(h)<500:sonst=('AUFFÄLLIG: haupt.gd ist noch die leere Vorlage, vom Spiel ist nichts zu sehen\n'+sonst).strip()
         if f:return False,'Das Spiel hat Fehler',('\n'.join(f)[:9000]+('\n\nAusgabe vom Spiel:\n'+sonst if sonst else ''))
         proben=re.findall(r'(?m)^PROBE (probe_\w+): (.*)$',b);schlecht=[a+': '+x for a,x in proben if x!='gut'];begonnen=re.findall(r'(?m)^PROBE BEGINNT (\w+)',b)
         if rc2 is None and not abbruch():return False,'Das Spiel oder eine Probe hängt','Nach 90 Sekunden war es noch nicht fertig'+(', zuletzt lief '+begonnen[-1] if begonnen else '')+'. Such nach einer Schleife ohne Ende oder nach einem await, das nie kommt.'
@@ -225,6 +226,7 @@ class Ordner:
         rc,t=kasten(['sh','-c',befehl],bind=[(s.w,'/projekt')],zeit=zeit,abbruch=abbruch);return rc,t
 
 # ---------------------------------------------------------------- Was Qwen schreibt
+PROG=dict(gdscript=('gd',),gd=('gd',),cpp=('ino','cpp','h','hpp'),c=('c','h'),arduino=('ino','h'),ino=('ino',),python=('py',),py=('py',),gdshader=('gdshader',),tscn=('tscn',))
 def bloecke(t):
     """Zerlegt eine Antwort in Text und Taten. Liefert (Text, [(art, name, inhalt)], abgeschnitten)."""
     z=t.replace('\r\n','\n').split('\n');i=0;text=[];l=[];offen=False
@@ -240,12 +242,18 @@ def bloecke(t):
                 else:break
             j+=1
         c='\n'.join(z[i+1:j]);offen=j>=len(z);art=m[2].lower();n=re.search(r'datei\s*=\s*["\']?([^"\'\n]+)',m[3]);n=n[1].strip() if n else ''
-        if offen and (n or art in ('starte','aenderung')):break
+        if not n and art in PROG and not offen:
+            vor=next((x for x in reversed(text[-3:]) if x.strip()),'');e=i+1<j and re.match(r'\s*(?:#|//|;|/\*|<!--)+\s*(?:datei\w*\s*[:=]\s*)?(?:res://)?([\w./ -]{1,80}\.\w{1,10})\s*(?:\*/|-->)?\s*$',z[i+1],re.I);v=re.findall(r'(?:res://)?([\w./-]{1,80}\.(?:'+'|'.join(PROG[art])+r'))\b',vor)
+            if e and e[1].rsplit('.',1)[1].lower() in PROG[art]:n=e[1].strip()
+            elif len(set(v))==1:n=v[0]                                   # der Name steht direkt über dem Block
+        if offen and (n or art in ('starte','aenderung') or art in PROG and j-i>12):break
         if art in ('aenderung','änderung') and n:l.append(('aendern',n,c))
         elif n:l.append(('datei',n,c))
         elif art in ('lies','loesche','lösche'):l+=[('lies' if art=='lies' else 'loesche',x.strip(),'') for x in c.split('\n') if x.strip()]
         elif art=='starte' and c.strip():l.append(('starte','',c.strip()))
         elif art in ('pruefe','prüfe'):l.append(('pruefe','',''))
+        elif art=='benenne':l+=[('benenne',m_[2].strip(),m_[1]) for m_ in re.finditer(r'(?m)^\s*(?:Block\s*)?(\d+)\s*[:=.)-]?\s*(\S.*)$',c)]
+        elif art in PROG and len([x for x in c.split('\n') if x.strip()])>=12:l.append(('ohne',art,c))
         else:text+=z[i:j+1]
         offen=False;i=j+1
     return re.sub(r'\n{3,}','\n\n','\n'.join(text)).strip(),l,offen

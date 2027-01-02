@@ -6,7 +6,7 @@ from pathlib import Path
 HIER=Path(__file__).resolve().parent
 sys.path.insert(0,str(HIER))
 import archiv, handy, ki, lesen, netz, papier, spiel, sprache, staende, tresor, wecken, werkbank
-VERSION=os.environ.get('PILOT_VERSION') or '1.12.0'
+VERSION=os.environ.get('PILOT_VERSION') or '1.12.1'
 PORT=int(os.environ.get('PILOT_PORT','8132'));HOST='127.0.0.1:'+str(PORT)
 NORMAL=Path(os.environ.get('PILOT_DATEN') or Path.home()/'.local/share/Pilot-Qwen/daten')
 RAUM=threading.local();TRESOR=tresor.Tresor(NORMAL.parent/'berichtsheft')
@@ -545,15 +545,15 @@ class Lauf:
             if s.m.get('status')=='laeuft':werk_sag('pause','chat')
     def finde(s,frage):
         """Genannte Seiten direkt lesen, sonst suchen. Was gesucht wird, entscheidet Qwen aus dem Gespräch."""
-        s.m['phase']='suchen';neu=False;q=re.sub(r'\s+',' ',frage['text'])[:200];seiten=netz.genannt(frage['text']);nah=();stich=''
+        s.m['phase']='suchen';neu=False;q=re.sub(r'\s+',' ',frage['text'])[:200];seiten=netz.genannt(frage['text']);nah=();stich='';en=sp_=wo=''
         if not seiten:
             davor='\n'.join(('Mensch: ' if m['rolle']!='qwen' else 'Qwen: ')+m['text'][:500] for m in weg(s.c,frage['id'])[-4:])
-            t=''.join(t for a,t in s.strom([dict(role='user',content='Heute ist der '+time.strftime('%d.%m.%Y')+'. Was muss im Internet nachgesehen werden, um die letzte Nachricht zu beantworten?\nNur JSON: {"seite":"","suche":"","aktuell":false,"nah":[],"worte":""}\naktuell: true bei Nachrichten und Tagesgeschehen. seite: Domain, wenn eine bestimmte Seite gemeint ist (zum Beispiel tagesschau.de), sonst leer. suche: höchstens 8 Suchwörter. nah: bis zu 3 echte Adressen, auf denen die Antwort am ehesten steht, offizielle Seiten zuerst, am besten gleich die passende Übersicht (zum Beispiel warthunder.com/en/news bei War-Thunder-Angeboten). worte: 4 bis 8 einzelne Stichwörter auf Deutsch und Englisch, die dort in den Überschriften stehen könnten.\n\n'+davor)],260,'off') if a=='text')
+            t=''.join(t for a,t in s.strom([dict(role='user',content='Heute ist der '+time.strftime('%d.%m.%Y')+'. Was muss im Internet nachgesehen werden, um die letzte Nachricht zu beantworten?\nNur JSON: {"seite":"","suche":"","aktuell":false,"nah":[],"worte":"","englisch":"","spiel":"","wetter":""}\naktuell: true bei Nachrichten und Tagesgeschehen. seite: Domain, wenn eine bestimmte Seite gemeint ist (zum Beispiel tagesschau.de), sonst leer. suche: höchstens 8 Suchwörter. englisch: bei Technik- und Programmierfragen 3 bis 5 englische Suchwörter, sonst leer. spiel: Name des Computerspiels, wenn es um Neuigkeiten, Updates oder Angebote dazu geht, sonst leer. wetter: nur der Ort, wenn nach dem Wetter gefragt ist, sonst leer. nah: bis zu 3 echte Adressen, auf denen die Antwort am ehesten steht, offizielle Seiten zuerst, am besten gleich die passende Übersicht (zum Beispiel warthunder.com/en/news bei War-Thunder-Angeboten). worte: 4 bis 8 einzelne Stichwörter auf Deutsch und Englisch, die dort in den Überschriften stehen könnten.\n\n'+davor)],380,'off') if a=='text')
             try:
-                x=json.loads(t[t.index('{'):t.rindex('}')+1]);q=re.sub(r'\s+',' ',str(x.get('suche') or '')).strip()[:120] or q;seiten=netz.genannt(str(x.get('seite') or ''))[:1];neu=x.get('aktuell') is True;stich=re.sub(r'[\W_]+',' ',str(x.get('worte') or ''))[:150];nah=netz.genannt(' '.join(map(str,x.get('nah') if isinstance(x.get('nah'),list) else []))[:600],3)
+                x=json.loads(t[t.index('{'):t.rindex('}')+1]);q=re.sub(r'\s+',' ',str(x.get('suche') or '')).strip()[:120] or q;seiten=netz.genannt(str(x.get('seite') or ''))[:1];en,sp_,wo=(re.sub(r'\s+',' ',str(x.get(k) or '')).strip()[:80] for k in ('englisch','spiel','wetter'));neu=x.get('aktuell') is True;stich=re.sub(r'[\W_]+',' ',str(x.get('worte') or ''))[:150];nah=netz.genannt(' '.join(map(str,x.get('nah') if isinstance(x.get('nah'),list) else []))[:600],3)
             except (ValueError,AttributeError):pass
-        schl=einst()['suchschluessel'];l,hinweis=netz.suche(q,seiten,schl,neu,nah,stich)
-        if not l and seiten:l,h=netz.suche(q,(),schl,neu,nah,stich);hinweis=(hinweis+' '+h).strip()
+        schl=einst()['suchschluessel'];l,hinweis=netz.suche(q,seiten,schl,neu,nah,stich,en,sp_,wo)
+        if not l and seiten:l,h=netz.suche(q,(),schl,neu,nah,stich,en,sp_,wo);hinweis=(hinweis+' '+h).strip()
         if s.ende:raise Halt()
         if hinweis or not l:s.m['hinweis']=hinweis or 'Im Internet wurde dazu nichts gefunden.'
         if not l:s.leer=True;s.denken='off'
@@ -592,6 +592,7 @@ class Lauf:
             l=o.dateien();t='Projekt „'+p['name']+'“, '+('Board ' if brett.startswith('arduino') else 'Art: ')+werkbank.BRETTER.get(brett,brett)+'.\n'
             if o.art()=='arduino' or not l and brett.startswith('arduino'):
                 d,b=werkbank.finde_daten(werkbank.finde_cli());t+='Installierte Arduino-Bibliotheken: '+(', '.join(werkbank.bibliotheken(d,b)) or 'keine gefunden')+'\n'
+                alles=frage['text']+' '+' '.join(o.lies(f) for f,g in l if f.endswith(('.ino','.h','.cpp')) and g<100_000);t+=''.join(x+'\n' for x in werkbank.kopfdateien(b,alles))+'Nimm die Voreinstellungen einer Bibliothek nur, wenn sie zum Auftrag passen, und nenne nur, was der Code wirklich tut.\n'
             if not l:return t+'Der Ordner ist noch leer.'
             t+='Dateien: '+', '.join(f for f,_ in l)+'\n'
             for f,g in l:

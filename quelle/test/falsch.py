@@ -4,6 +4,8 @@ from http.server import *
 S=dict(geladen=0,anfragen=[],werk=[],weg=False)
 def antwort(ms,mt):
     f=ms[-1]['content'];f=f if isinstance(f,str) else f[0]['text']
+    if 'Was muss im Internet' in f and 'Testspiel' in f:return '{"seite":"","suche":"Testspiel Update","aktuell":true,"spiel":"War Testspiel"}','stop'
+    if 'Was muss im Internet' in f and 'regnet' in f:return '{"seite":"","suche":"Wetter Testdorf","wetter":"Testdorf"}','stop'
     if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
     if 'Auftrag: Geist' in f:return 'Los.\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tgibts_nicht()\n```','stop'
     if 'Das Spiel hat Fehler' in f:return 'Ich behebe es.\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tprint("hallo")\n```','stop'

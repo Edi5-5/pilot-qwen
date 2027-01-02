@@ -118,6 +118,34 @@ def nachrichten(worte):
         q=urllib.parse.parse_qs(urllib.parse.urlsplit(l).query).get('url');l=q[0] if q else l
         out.append(dict(titel=a[:120],url='https://'+l[7:] if l.startswith('http://') else l,kurz=(z+' '+d).strip()))
     return out
+def web(worte):
+    """Websuche als öffentlicher RSS-Feed, ohne Konto und ohne Schlüssel."""
+    return [dict(titel=a[:120],url='https://'+l[7:] if l.startswith('http://') else l,kurz=d.strip()) for a,l,d,z in feed(hole('https://www.bing.com/search?'+urllib.parse.urlencode(dict(format='rss',setlang='de',cc='de',q=worte))))[:8]]
+def streng(l,worte):
+    """Öffentliche Suchen liefern oft nur das erste Wort. Es zählt nur, was mindestens zwei Drittel der Suchwörter enthält."""
+    w={y.lower() for y in re.findall(r'\w{3,}',worte)}-{'und','der','die','das','für','von','mit','wie','was','ist','neue','neues','neuer','aktuell','aktuelle'}
+    return [x for x in l if w and sum(y in (x['titel']+' '+x['kurz']+' '+x['url']).lower() for y in w)>=max(1,-(-2*len(w)//3))]
+def steam(spiel,worte):
+    """Amtliche Meldungen zu einem Spiel über die öffentliche Schnittstelle von Steam."""
+    l=json.loads(hole('https://store.steampowered.com/api/storesearch/?'+urllib.parse.urlencode(dict(term=spiel,l='german',cc='DE')))).get('items') or [];w=re.sub(r'\W','',spiel).lower();a=next((x for x in l if re.sub(r'\W','',x['name']).lower()==w),None) or next((x for x in l if w in re.sub(r'\W','',x['name']).lower()),None)
+    if not a:return []
+    n=json.loads(hole('https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?'+urllib.parse.urlencode(dict(appid=int(a['id']),count=8,maxlength=900))))['appnews']['newsitems'];t='\n\n'.join(time.strftime('%d.%m.%Y',time.localtime(x['date']))+': '+x['title']+'\n'+re.sub(r'\[/?[^\]]{1,40}\]|\{[A-Z_]+\}\S*',' ',klar(x['contents']))[:600] for x in n)
+    return [dict(titel='Meldungen zu '+a['name']+' auf Steam',url='https://store.steampowered.com/news/app/%d'%int(a['id']),text=t[:5000],kurz='')] if n else []
+def stack(englisch,worte):
+    """Fragen und Antworten von Technikern, auf Englisch. Ohne Konto sind 300 Abfragen am Tag frei."""
+    w=englisch.strip()
+    if not w:return []
+    ort='arduino' if re.search('arduino|pro micro|atmega',w,re.I) else 'gamedev' if re.search('godot|unreal|unity|blender',w,re.I) else 'stackoverflow' if re.search('python|java|error|code|linux|script|c\\+\\+',w,re.I) else ''
+    if not ort:return []
+    x=json.loads(hole('https://api.stackexchange.com/2.3/search/advanced?'+urllib.parse.urlencode(dict(order='desc',sort='relevance',answers=1,site=ort,q=w,pagesize=3,filter='withbody'))))
+    return [dict(titel=html.unescape(r['title'])[:120],url=r['link'],kurz=klar(r.get('body') or '')[:500]) for r in x.get('items') or []]
+LAGE={0:'klar',1:'meist klar',2:'teils bewölkt',3:'bedeckt',45:'Nebel',48:'Nebel mit Reif',51:'leichter Niesel',53:'Niesel',55:'starker Niesel',61:'leichter Regen',63:'Regen',65:'starker Regen',66:'gefrierender Regen',67:'starker gefrierender Regen',71:'leichter Schnee',73:'Schnee',75:'starker Schnee',77:'Schneegriesel',80:'leichte Schauer',81:'Schauer',82:'starke Schauer',85:'Schneeschauer',86:'starke Schneeschauer',95:'Gewitter',96:'Gewitter mit Hagel',99:'schweres Gewitter'}
+def wetterlage(ort):
+    """Vorhersage von Open-Meteo, frei und ohne Konto."""
+    o=json.loads(hole('https://geocoding-api.open-meteo.com/v1/search?'+urllib.parse.urlencode(dict(name=ort,count=1,language='de'))))['results'][0]
+    d=json.loads(hole('https://api.open-meteo.com/v1/forecast?'+urllib.parse.urlencode(dict(latitude=o['latitude'],longitude=o['longitude'],timezone='auto',current='temperature_2m,weather_code,wind_speed_10m',daily='weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max'))));j=d['current'];t=d['daily']
+    z=['Jetzt: %s °C, %s, Wind %s km/h'%(j['temperature_2m'],LAGE.get(j['weather_code'],'?'),j['wind_speed_10m'])]+['%s: %s bis %s °C, %s, Regenwahrscheinlichkeit %s %%, Wind bis %s km/h'%('.'.join(t['time'][i].split('-')[::-1]),t['temperature_2m_min'][i],t['temperature_2m_max'][i],LAGE.get(t['weather_code'][i],'?'),t['precipitation_probability_max'][i],t['wind_speed_10m_max'][i]) for i in range(len(t['time']))]
+    return [dict(titel='Wetter in '+o['name']+(' ('+o['admin1']+')' if o.get('admin1') else ''),url='https://open-meteo.com/',text='\n'.join(z))]
 def wikipedia(worte):
     l=[];ws=sorted(re.findall(r'\w{4,}',worte),key=len,reverse=True)
     for q in [worte]+([' OR '.join(ws[:4])] if len(ws)>1 else []):
@@ -138,28 +166,28 @@ def parallel(l,f):
     for t in ts:t.start()
     for t in ts:t.join(40)
     return out
-def suche(worte,seiten=(),schluessel='',neu=False,nah=(),stichworte=''):
+def suche(worte,seiten=(),schluessel='',neu=False,nah=(),stichworte='',englisch='',spiel='',wetter=''):
     """Liefert ([{titel,url,text}], Hinweis)."""
     out=[];hinweis='';gelesen=parallel(list(seiten),lesen)
     for u,t in zip(seiten,gelesen):
         if t and len(t)>120:out.append(dict(titel=urllib.parse.urlsplit(u).hostname.removeprefix('www.')+(urllib.parse.urlsplit(u).path.rstrip('/')[:50]),url=u,text=t))
         else:hinweis='Die Seite '+urllib.parse.urlsplit(u).hostname+' ließ sich nicht lesen.'
     if out or not worte:return out,hinweis
-    l=[];voll=False;mehr=(worte+' '+stichworte).strip()
-    erst=lambda:tavily(worte,schluessel,neu)
-    for f in (erst,)+((lambda:nachrichten(worte),lambda:wikipedia(worte)) if neu else (lambda:wikipedia(worte),lambda:nachrichten(worte))):
-        if nah and f is not erst:
-            out=stoebern(nah,mehr)
-            if out:return out,hinweis
-            nah=()
-        try:l=[x for x in f() if x['url'].startswith('https://') and passt(x,worte)]
-        except Voll:l=[];voll=True
-        except (OSError,ValueError,KeyError,TypeError):l=[]
-        if l:break
-    if voll:hinweis='Der Suchdienst nimmt gerade nichts mehr an'+('.' if schluessel else '. Mit einem kostenlosen Schlüssel von tavily.com (Einstellungen, Internetsuche) findet Qwen viel mehr.')+(' Diesmal kommen die Treffer nur aus Nachrichten oder Wikipedia.' if l else '')
-    if not l:return [],hinweis or 'Im Internet wurde dazu nichts gefunden.'
-    l=l[:5]
-    for x,t in zip(l,parallel([x['url'] for x in l],lambda u:klar(hole(u)))):
-        t=auszug(t or '',worte) if t else '';t=(x['kurz']+'\n'+t).strip()
+    mehr=(worte+' '+stichworte+' '+englisch).strip();l=[]
+    if wetter:
+        try:l=wetterlage(wetter)
+        except (OSError,ValueError,KeyError,TypeError,IndexError):l=[]
+        if l:return l,hinweis
+    wege=[lambda:steam(spiel,mehr)]*bool(spiel)+[lambda:stoebern(nah,mehr)]*bool(nah)+[lambda:tavily(worte,schluessel,neu)]*bool(schluessel)+[lambda:streng(nachrichten(worte),worte)]*bool(neu)+[lambda:streng(web(worte),worte),lambda:stack(englisch,worte)]+[lambda:[x for x in wikipedia(worte) if passt(x,worte)]]*(not neu)
+    for g in parallel(wege,lambda f:f()):
+        for x in g or []:
+            if x['url'].startswith('https://') and all(x['url']!=y['url'] for y in l):l.append(x)
+    if not l and not neu:
+        try:l=streng(nachrichten(worte),worte)
+        except (OSError,ValueError):pass
+    l=l[:6]
+    for x,t in zip(l,parallel(l,lambda x:x.get('text') or klar(hole(x['url'])))):
+        if x.get('text'):out.append(dict(titel=x['titel'],url=x['url'],text=x['text']));continue
+        t=(x['kurz']+'\n'+(auszug(t,mehr) if t else '')).strip()
         if len(t)>80:out.append(dict(titel=x['titel'],url=x['url'],text=t))
-    return out[:4],hinweis
+    return out[:5],hinweis or ('' if out else 'Im Internet wurde dazu nichts gefunden. Nenn am besten die Seite, auf der es stehen könnte.')

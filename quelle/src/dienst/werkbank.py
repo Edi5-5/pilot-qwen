@@ -27,6 +27,16 @@ def bibliotheken(d,b):
         try:l+=[p.name.replace('_',' ') for p in o.iterdir() if p.is_dir() and not p.name.startswith('.')]
         except OSError:pass
     return sorted(set(l),key=str.lower)[:150]
+def kopfdateien(b,text):
+    """Was die im Text genannten eigenen Bibliotheken wirklich können: ihre Kopfdateien, ohne Kommentare."""
+    out=[]
+    for p in sorted((b/'libraries').iterdir()) if b else []:
+        if len(out)>=3 or not p.is_dir() or not re.search(r'(?<!\w)'+re.escape(p.name.replace('_',' '))+r'(?!\w)',text.replace('_',' '),re.I):continue
+        for f in (p/'src'/(p.name+'.h'),p/(p.name+'.h')):
+            try:t=f.read_text('utf8','replace')[:60_000]
+            except OSError:continue
+            t=re.sub(r'/\*.*?\*/|//[^\n]*','',t,flags=re.S);out.append('Kopfdatei '+f.name+' der installierten Bibliothek:\n'+kuerze(re.sub(r'\n\s*\n+','\n',t).strip(),9000));break
+    return out
 def grenzen(cpu):
     def f():
         for a,w in ((resource.RLIMIT_CPU,cpu),(resource.RLIMIT_FSIZE,60_000_000),(resource.RLIMIT_AS,6<<30),(resource.RLIMIT_CORE,0),(resource.RLIMIT_NOFILE,1024)):

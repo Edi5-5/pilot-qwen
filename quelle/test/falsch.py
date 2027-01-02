@@ -5,6 +5,8 @@ S=dict(geladen=0,anfragen=[],werk=[],weg=False)
 def antwort(ms,mt):
     f=ms[-1]['content'];f=f if isinstance(f,str) else f[0]['text']
     if 'Was muss im Internet' in f and 'Spielangebote' in f:return '{"seite":"","suche":"voll Spielangebote","aktuell":false,"nah":["https://spiel.example.com/news"],"worte":"Rabatt, Sale"}','stop'
+    if 'Auftrag: Geist' in f:return 'Los.\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tgibts_nicht()\n```','stop'
+    if 'Das Spiel hat Fehler' in f:return 'Ich behebe es.\n```gdscript datei=haupt.gd\nextends Node\nfunc _ready() -> void:\n\tprint("hallo")\n```','stop'
     alles=' '.join(str(m['content']) for m in ms)
     if 'Prüfe deine Antwort streng' in f and 'Ewig' in alles:return 'Der Rand stimmt nicht.','stop'
     if 'Prüfe deine Antwort streng' in f and 'Pendel' in alles:S['pruef2']=S.get('pruef2',0)+1;return ['Alpha fehlt oben im Kopf.','Zuviel Text bei Gamma und Delta.'][S['pruef2']%2],'stop'
@@ -18,6 +20,11 @@ def antwort(ms,mt):
     if 'Kaputt' in f:return 'Hier:\n```html datei=kaputt.html\n<!doctype html><body><h1>Kaputt</h1><script>\nlet a=1\ngibtsnicht()\n</script></body>\n```','stop'
     if 'rot' in f:return 'Jetzt rot.\n```aenderung datei=spiel.html\n<<<<<<< SEARCH\n  background:blue\n=======\n  background:red\n>>>>>>> REPLACE\n```','stop'
     if 'passt nicht' in f:return '```aenderung datei=spiel.html\n<<<<<<< SEARCH\ngibt es nicht\n=======\nx\n>>>>>>> REPLACE\n```','stop'
+    if 'Auftrag: Knopf' in f:return 'Ich lege es an.\n```cpp datei=Knopf.ino\nvoid setup(){gibtEsNicht();}\nvoid loop(){}\n```','stop'
+    if 'lässt sich nicht übersetzen' in f and 'gibtEsNicht' in f:return 'Die Funktion gibt es nicht.\n```aenderung datei=Knopf.ino\n<<<<<<< SEARCH\nvoid setup(){gibtEsNicht();}\n=======\nvoid setup(){pinMode(2,INPUT_PULLUP);}\n>>>>>>> REPLACE\n```','stop'
+    if 'Auftrag: Stur' in f or 'kaputt.py' in f:return 'Nochmal.\n```python datei=kaputt.py\ndef x(:\n```','stop'
+    if 'Auftrag: Rechne' in f:return 'Ich probiere es.\n```python datei=r.py\nprint(6*7)\n```\n```starte\npython3 r.py\n```\n```lies\n../../geheim\n```','stop'
+    if 'Ist der Auftrag ganz erfüllt' in f:return 'Fertig, der Taster hängt an Pin 2.','stop'
     if 'Wo klicke' in f:return 'Oben rechts auf das Zahnrad.\n```zeigen\n[{"bbox_2d":[800,100,900,200],"label":"Hier <b>klicken"},{"bbox_2d":[5,5,2000,9],"label":"falsch"}]\n```','stop'
     if 'Spiel' in f:return 'Hier ist dein Spiel.\n\n```html datei=spiel.html\n<!doctype html><html><style>\nbody{margin:0;color:#fff;font:30px sans-serif;\n  background:blue\n}</style><body>Flugspiel\n<script>localStorage.setItem("a",1);fetch("http://127.0.0.1:8132/api/chats").then(r=>document.title="LECK").catch(()=>0)</script></body></html>\n```\nViel Spaß!','stop'
     return '## Überschrift\nDas ist **fett** mit `code`.\n\n- eins\n- zwei\n  - innen\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```cpp\nvoid setup(){}\n```\n<img src=x onerror=alert(1)> SYS:'+str('Pro Micro' in ms[0]['content'])+' N:'+str(len(ms)),'stop'
@@ -41,7 +48,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if b['reasoning_effort']!='none':
                 for x in ('Ich ','überlege.'):w(dict(choices=[dict(delta=dict(reasoning_content=x))]));time.sleep(.1)
-            langsam='langsam' in str(b['messages'][-1]['content'])
+            langsam='langsam' in str(b['messages'][-1]['content']) or 'gemach' in str(b['messages'])
             for i in range(0,len(t),9):w(dict(choices=[dict(delta=dict(content=t[i:i+9]))]));time.sleep(.3 if langsam else .004)
             w(dict(choices=[dict(delta={},finish_reason=g)]));w(dict(choices=[],usage=dict(prompt_tokens=100,completion_tokens=50)));s.wfile.write(b'data: [DONE]\n\n')
         except OSError:S['anfragen'][-1]['abbruch']=True

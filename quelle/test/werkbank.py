@@ -1,0 +1,34 @@
+"""Prüft den Bereich Code ohne KI: Pfade, Blöcke, Abschottung, Python und (falls da) Arduino. Aufruf: python3 werkbank.py"""
+import os,sys,tempfile,time;from pathlib import Path
+sys.dont_write_bytecode=True;sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'src/dienst'));import werkbank as W
+n=[0,0]
+def ok(a,x,m=''):n[0]+=1;n[1]+=bool(x);print('ok  ' if x else 'FEHL',a,'' if x else repr(m)[:1500])
+def faellt(f,*a):
+    try:f(*a);return ''
+    except W.Fehler as ex:return str(ex)
+D=Path(tempfile.mkdtemp());p=D/'Blinker';p.mkdir();o=W.Ordner(p,D/'st',D/'bau');(D/'geheim.txt').write_text('GEHEIM')
+for x in ('../geheim.txt','/etc/passwd','a/../../x','.git/config','','-rf','a//b','x\ny'):ok('Pfad abgelehnt: '+repr(x),faellt(o.schreib,x,'a'))
+o.schreib('src/teil.py','x=1');ok('schreiben und lesen',o.lies('./src/teil.py')=='x=1\n' and o.dateien()==[('src/teil.py',4)])
+(p/'link').symlink_to(D/'geheim.txt');(p/'ordner').symlink_to(D);ok('Verknüpfungen nicht verfolgt',faellt(o.lies,'link') and faellt(o.lies,'ordner/geheim.txt') and faellt(o.schreib,'ordner/neu.txt','x') and len(o.dateien())==1 and not (D/'neu.txt').exists())
+t,l,off=W.bloecke('Ich baue das.\n```cpp datei=Blinker.ino\nvoid setup(){}\n```\n```lies\na.h\nb.h\n```\n```starte\npython3 a.py\n```\n````md datei=LIES.md\nText\n```sh\nls\n```\n````\n```cpp\nint beispiel;\n```\nFertig.')
+ok('Blöcke gelesen',[x[:2] for x in l]==[('datei','Blinker.ino'),('lies','a.h'),('lies','b.h'),('starte',''),('datei','LIES.md')] and 'ls' in l[4][2] and 'beispiel' in t and 'setup' not in t and not off,(t,l,off));t,l,off=W.bloecke('x\n```cpp datei=a.ino\nvoid se');ok('abgeschnittene Datei wird nicht geschrieben',off and not l,(t,l,off))
+ok('Änderung',W.aendere('a\nb  \nc\n','<<<<<<< SEARCH\nb\nc\n=======\nB\n>>>>>>> REPLACE')=='a\nB\n' ,W.aendere('a\nb  \nc\n','<<<<<<< SEARCH\nb\nc\n=======\nB\n>>>>>>> REPLACE'));ok('mehrdeutige oder falsche Stelle abgelehnt','2-mal' in faellt(W.aendere,'a\na\n','<<<<<<< SEARCH\na\n=======\nB\n>>>>>>> REPLACE') and 'steht so nicht' in faellt(W.aendere,'a\n','<<<<<<< SEARCH\nq\n=======\nB\n>>>>>>> REPLACE'))
+k=o.sichere();o.schreib('src/teil.py','x=2');o.schreib('neu.py','y');o.zurueck(k);ok('zurück zum Stand',o.lies('src/teil.py')=='x=1\n' and not (p/'neu.py').exists())
+rc,t=o.starte('echo hallo; id -u; cat /etc/passwd; ls '+str(D)+' /home /root; cat /projekt/link; echo neu > ausgabe.txt; touch /usr/x');ok('abgeschottet: nichts von draußen zu sehen','hallo' in t and 'GEHEIM' not in t and 'root:' not in t and 'geheim.txt' not in t and (p/'ausgabe.txt').read_text()=='neu\n',t)
+rc,t=o.starte("python3 -c \"import socket;socket.create_connection(('127.0.0.1',%d),2)\""%22);ok('kein Netz, auch nicht zum eigenen PC',rc!=0 and 'rror' in t,t);z=time.time();rc,t=o.starte('sleep 60 & while true;do :;done',zeit=1.5);ok('Endlosschleife wird beendet',rc is None and time.time()-z<5,(rc,time.time()-z));rc,t=o.starte('yes',zeit=1.5);ok('Ausgabe begrenzt',len(t)<500_000)
+g,a,t=o.pruefe();ok('Python in Ordnung',g is True,(a,t));o.schreib('src/teil.py','def x(:\n pass');g,a,t=o.pruefe();ok('Python-Fehler mit Zeile',g is False and 'src/teil.py:1' in t,(a,t))
+if W.finde_cli() and W.finde_daten(W.finde_cli())[0]:
+    q=D/'Mein Knopf';q.mkdir();o=W.Ordner(q,D/'st2',D/'bau2');o.schreib('steuerung.ino','#include <Joystick.h>\n#include "h.h"\nvoid setup(){Serial.begin(9600);}\nvoid loop(){Serial.println(wert()+joy());}');o.schreib('h.h','inline int wert(){return analogRead(A0);}');z=time.time();g,a,t=o.pruefe();d1=time.time()-z;ok('Arduino übersetzt, Name passt nicht zum Ordner, eigene Bibliothek',g is True and '% belegt' in a,(g,a,t));print('    ',a,round(d1,1),'s')
+    o.schreib('steuerung.ino','#include <Joystick.h>\nvoid setup(){Joystick.gibtEsNicht();}\nvoid loop(){}');z=time.time();g,a,t=o.pruefe();ok('erfundener Aufruf fällt auf',g is False and 'steuerung.ino:2' in t,(g,a,t));print('    ',round(time.time()-z,1),'s',t[:300].replace('\n',' | '))
+    o.schreib('steuerung.ino','#include <GibtsNicht.h>\nvoid setup(){}\nvoid loop(){}');g,a,t=o.pruefe();ok('fehlende Bibliothek',g is False and 'GibtsNicht.h' in t,t);ok('nichts im Projektordner abgelegt',[f for f,_ in o.dateien()]==['h.h','steuerung.ino']);ok('installierte Bibliotheken','Joystick' in W.bibliotheken(*W.finde_daten()))
+else:print('     arduino-cli fehlt, Arduino nicht geprüft')
+if W.finde_godot():
+    q=D/'Spiel';q.mkdir();o=W.Ordner(q,D/'st3',D/'bau3');[o.schreib(k,v.replace('NAME','Nachtschicht')) for k,v in W.VORLAGE.items()];z=time.time();g,a,t=o.pruefe();ok('Godot: Vorlage läuft',g is True,(g,a,t));print('    ',a,round(time.time()-z,1),'s',t);ok('Ordner bleibt sauber',sorted(p.name for p in q.iterdir())==sorted(W.VORLAGE),list(q.iterdir()))
+    o.schreib('haupt.gd','extends Node\nfunc _ready() -> void:\n\tKlang.spiele(self, Klang.ton(220.0, 0.2))\n\tKlang.spiele(self, Klang.brummen())\n\tKlang.spiele(self, Klang.rauschen(0.3))\n\tvar b := Button.new()\n\tb.text = "Start"\n\tadd_child(b)\n\tb.pressed.connect(func() -> void: los(null))\nfunc los(x) -> void:\n\tx.gibt_es_nicht()\n');g,a,t=o.pruefe();ok('Godot: Fehler erst nach Knopfdruck gefunden, Klang geht',g is False and 'haupt.gd:11' in t and t.count('SCRIPT ERROR')==1 and 'klang' not in t,(a,t))
+    o.schreib('haupt.gd','extends Node\n');o.schreib('teile/extra.gd','extends Node\nfunc a() -> void:\n\tunbekannt(3)\n');g,a,t=o.pruefe();ok('Godot: Fehler in unbenutzter Datei gefunden',g is False and 'teile/extra.gd:3' in t,(a,t));o.loesche('teile/extra.gd')
+    o.schreib('haupt.gd','extends Node\nfunc _ready() -> void:\n\tget_tree().quit()\n');g,a,t=o.pruefe();ok('Godot: beendet sich gleich',g is False and 'beendet sich' in a,(a,t))
+    o.schreib('haupt.gd','extends Node3D\nfunc _ready() -> void:\n\tvar g := CharacterBody3D.new()\n\tg.name = "Gegner"\n\tadd_child(g)\n');o.schreib('haupt.tscn',W.VORLAGE['haupt.tscn'].replace('type="Node"]','type="Node3D"]'));g,a,t=o.pruefe();ok('Godot: stehender Gegner fällt auf',g is True and 'AUFFÄLLIG: Gegner' in t,(a,t))
+    o.schreib('proben.gd','extends Node\nfunc probe_gut() -> String:\n\treturn ""\nfunc probe_bewegt() -> String:\n\tvar g := get_tree().current_scene.find_child("Gegner", true, false)\n\tvar a: Vector3 = g.position\n\tfor i in 300: await get_tree().physics_frame\n\treturn "" if a.distance_to(g.position) > 0.5 else "Gegner steht still"\n');g,a,t=o.pruefe();ok('Godot: Probe schlägt fehl',g is False and a=='1 von 2 Proben schlagen fehl' and 'probe_bewegt: FEHLGESCHLAGEN, Gegner steht still' in t,(a,t))
+    o.schreib('haupt.gd',o.lies('haupt.gd')+'func _process(d: float) -> void:\n\tget_node("Gegner").position.x += d\n');z=time.time();g,a,t=o.pruefe();ok('Godot: Proben gut',g is True and 'alle 2 Proben gut' in a and 'AUFF' not in t,(a,t));print('    ',round(time.time()-z,1),'s')
+else:print('     Godot fehlt, nicht geprüft')
+print(n[1],'von',n[0]);sys.exit(n[0]!=n[1])

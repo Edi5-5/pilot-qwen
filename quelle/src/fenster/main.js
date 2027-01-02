@@ -15,11 +15,12 @@ function einrichten(){
  fs.writeFileSync(path.join(d,'pilot-qwen.desktop'),`[Desktop Entry]\nType=Application\nName=Pilot Qwen\nComment=Qwen auf deinem PC\nExec="${APPDATEI.replace(/(["\\$`])/g,'\\$1')}"\nIcon=${icon}\nCategories=Development;Utility;\nStartupWMClass=pilot-qwen\n`)
 }
 async function dienst(){
+ fs.mkdirSync(ABLAGE,{recursive:true});fs.writeFileSync(path.join(ABLAGE,'node.txt'),process.execPath)
  const da=await fetch(CHAT+'/da',{signal:AbortSignal.timeout(2500)}).then(r=>r.json()).catch(()=>null)
  if(da?.pilot){const alt=fs.readFileSync(path.join(ABLAGE,'laeuft.txt'),'utf8').trim();if(alt===V){S.gut();return}
   const k=/KEY='([^']+)'/.exec(await fetch(CHAT+'/').then(r=>r.text()))?.[1];if(k)await fetch(CHAT+'/api/ende',{method:'POST',headers:{'X-Pilot':k},body:'{}'}).catch(()=>{});for(let i=0;i<20&&await lebt(CHAT+'/da');i++)await warte(300)}
  einrichten();const log=fs.openSync(path.join(ABLAGE,'start.log'),'w')
- const p=spawn('python3',['-I','-B',path.join(PROGRAMM,'dienst.py')],{env:{...umgebung(),PILOT_PORT:PORT,PILOT_VERSION:V},cwd:os.homedir(),detached:true,stdio:['ignore',log,log]});p.on('error',()=>{});p.unref();fs.closeSync(log)
+ const p=spawn('python3',['-I','-B',path.join(PROGRAMM,'dienst.py')],{env:{...umgebung(),PILOT_PORT:PORT,PILOT_VERSION:V,PILOT_NODE:path.join(ABLAGE,'node.txt')},cwd:os.homedir(),detached:true,stdio:['ignore',log,log]});p.on('error',()=>{});p.unref();fs.closeSync(log)
  for(let i=0;i<50;i++){if(await lebt(CHAT+'/da')){fs.writeFileSync(path.join(ABLAGE,'laeuft.txt'),V);S.gut();return}await warte(200)}
  throw Error(fs.readFileSync(path.join(ABLAGE,'start.log'),'utf8').slice(-900)||'Der Dienst meldet sich nicht.')
 }

@@ -1,6 +1,6 @@
 /* Pilot Qwen | Bereich Code: Projekte, Dateien, Schritte von Qwen */
 'use strict'
-const TATEN={hole:'◳',bild:'◉',datei:'✎',aendern:'✎',lies:'👁',loesche:'🗑',starte:'▶',pruefe:'⚙'}
+const TATEN={klang:'♪',hole:'◳',bild:'◉',datei:'✎',aendern:'✎',lies:'👁',loesche:'🗑',starte:'▶',pruefe:'⚙'}
 const FOTOS=new Map()
 function spielfoto(f){
  const b=el('img',{alt:'Foto vom Spiel: '+f.titel,loading:'lazy'}),k=el('button',{class:'foto',title:f.titel,onclick:()=>b.src&&fenster(f.titel,el('img',{class:'grossfoto',src:b.src,alt:'Foto vom Spiel: '+f.titel}),[el('button',{class:'haupt',onclick:()=>$('fenster').close()},'Schließen')])},b,el('span',{},f.titel)),id=(C?.code||WAHL)?.id

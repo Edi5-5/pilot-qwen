@@ -114,6 +114,9 @@ class Ordner:
         p.parent.mkdir(parents=True,exist_ok=True);t_=p.with_name('.'+p.name+'.neu');f=os.open(t_,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o644)
         with os.fdopen(f,'wb') as h:h.write((t.rstrip('\n')+'\n').encode())
         os.replace(t_,p)
+    def klang(s,n,text):
+        """Musik oder ein Geräusch als WAV ablegen, der Text daneben, damit Qwen es später ändern kann."""
+        n=str(n).strip();n=n if n.lower().endswith('.wav') else re.sub(r'\.(ogg|mp3|flac)$','',n,flags=re.I)+'.wav';p=s.pfad(n);b,x=klang(text);s.schreib(n+'.txt',text);t=p.with_name('.'+p.name+'.neu');t.write_bytes(b);os.replace(t,p);return n,x
     def loesche(s,n):
         p=s.pfad(n)
         if not p.is_file():raise Fehler(str(n)[:80]+' gibt es nicht.')
@@ -283,7 +286,9 @@ def bloecke(t):
             if e and e[1].rsplit('.',1)[1].lower() in PROG[art]:n=e[1].strip()
             elif len(set(v))==1:n=v[0]                                   # der Name steht direkt über dem Block
         if offen and (n or art in ('starte','aenderung') or art in PROG and j-i>12):break
-        if art in ('aenderung','änderung') and n:l.append(('aendern',n,c))
+        if art in ('musik','klang','geraeusch','geräusch'):l.append(('klang',n,c)) if n else text.extend(z[i:j+1])
+        elif art=='bild':l.append(('bild',n,c)) if n else text.extend(z[i:j+1])
+        elif art in ('aenderung','änderung') and n:l.append(('aendern',n,c))
         elif n:l.append(('datei',n,c))
         elif art in ('lies','loesche','lösche'):l+=[('lies' if art=='lies' else 'loesche',x.strip(),'') for x in c.split('\n') if x.strip()]
         elif art=='starte' and c.strip():l.append(('starte','',c.strip()))
@@ -307,6 +312,23 @@ def aendere(alt,c):
         if len(k)!=1:raise Fehler('Diese Stelle steht so nicht in der Datei:\n'+a[:300])
         z[k[0]:k[0]+len(s)]=b.split('\n');alt='\n'.join(z)
     return alt
+
+# ---------------------------------------------------------------- Musik und Geräusche: klangbau.js rechnet sie aus, ohne Internet und ohne fremde Aufnahmen
+def finde_node():
+    """Die App bringt mit Electron ein Node mit. Den Ort schreibt sie bei jedem Start neu auf."""
+    try:x=Path(os.environ.get('PILOT_NODE') or '/gibt/es/nicht').read_text('utf8').strip()
+    except (OSError,UnicodeDecodeError):x=''
+    return x if x and os.access(x,os.X_OK) else shutil.which('node') or ''
+def klang(text):
+    """Liefert (WAV, dict mit sekunden, schleife, warnung)."""
+    n=finde_node()
+    if not n:raise Fehler('Zum Ausrechnen von Klängen fehlt ein Teil der App. Starte Pilot Qwen neu')
+    try:p=sp.run([n,str(Path(__file__).resolve().parent/'klangbau.js')],input=text.encode(),capture_output=True,timeout=90,env=dict(PATH='/usr/bin:/bin',ELECTRON_RUN_AS_NODE='1'))
+    except (OSError,sp.TimeoutExpired):raise Fehler('Der Klang ließ sich nicht ausrechnen.')
+    try:x=json.loads(p.stderr.decode('utf8','replace').strip().split('\n')[-1])
+    except ValueError:x={}
+    if p.returncode or p.stdout[:4]!=b'RIFF':raise Fehler(x.get('fehler') or 'Der Klang ließ sich nicht ausrechnen.')
+    return p.stdout,x
 
 # ---------------------------------------------------------------- Godot
 GODOT='4.8';GODOT_URL='https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip'

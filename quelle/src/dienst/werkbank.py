@@ -43,7 +43,7 @@ def grenzen(cpu):
             try:resource.setrlimit(a,(w,w))
             except (OSError,ValueError):pass
     return f
-def kasten(befehl,bind=(),lese=(),wo='/projekt',zeit=20,abbruch=lambda:False,eingabe=b''):
+def kasten(befehl,bind=(),lese=(),wo='/projekt',zeit=20,abbruch=lambda:False,eingabe=b'',cpu=0):
     """Ein Programm abgeschottet ausführen. Liefert (Rückgabewert oder None bei Zeitablauf, Ausgabe)."""
     bw=finde_bwrap()
     if not bw:raise Fehler('Auf diesem PC fehlt das Programm bwrap. Ohne Abschottung starte ich nichts.')
@@ -55,7 +55,7 @@ def kasten(befehl,bind=(),lese=(),wo='/projekt',zeit=20,abbruch=lambda:False,ein
     a+=['--proc','/proc','--dev','/dev','--tmpfs','/tmp','--dir','/tmp/heim','--setenv','HOME','/tmp/heim','--setenv','PATH','/usr/local/bin:/usr/bin:/bin','--setenv','LANG','C.UTF-8','--setenv','PYTHONDONTWRITEBYTECODE','1','--setenv','PYTHONUNBUFFERED','1']
     for q,z in lese:a+=['--ro-bind',str(q),z]
     for q,z in bind:a+=['--bind',str(q),z]
-    p=sp.Popen(a+['--chdir',wo,'--']+list(befehl),stdin=sp.PIPE if eingabe else sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,start_new_session=True,preexec_fn=grenzen(int(zeit)+30));aus=[];n=[0]
+    p=sp.Popen(a+['--chdir',wo,'--']+list(befehl),stdin=sp.PIPE if eingabe else sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,start_new_session=True,preexec_fn=grenzen(cpu or int(zeit)+30));aus=[];n=[0]
     def lies():
         for s in iter(lambda:p.stdout.read1(8192),b''):
             n[0]+=len(s)
@@ -128,7 +128,7 @@ class Ordner:
     def zurueck(s,n):
         z=s.s/str(int(n))
         if not z.is_dir():raise Fehler('Diesen Stand gibt es nicht mehr.')
-        s.sichere();soll={str(p.relative_to(z)) for p in z.rglob('*') if p.is_file()}
+        s.sichere();(s.b/'proben.json').unlink(missing_ok=True);soll={str(p.relative_to(z)) for p in z.rglob('*') if p.is_file()}
         for f,g in s.dateien():
             if f not in soll and g<=5_000_000:s.pfad(f).unlink()
         for f in soll:p=s.pfad(f);p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(z/f,p)
@@ -187,7 +187,7 @@ class Ordner:
             ds[:]=[d for d in ds if d!='.godot']
             for f in fs:
                 r=str((Path(o)/f).relative_to(z))
-                if r not in da and not f.endswith(('.uid','.import')):(Path(o)/f).unlink()
+                if r not in da and not f.endswith(('.uid','.import')) and not (r.startswith('modelle/') and f.endswith(('.png','.jpg'))):(Path(o)/f).unlink()   # .png: Texturen, die Godot aus den Modellen holt
         return z
     def godot(s,abbruch=lambda:False):
         g=finde_godot()
@@ -205,8 +205,44 @@ class Ordner:
         proben=re.findall(r'(?m)^PROBE (probe_\w+): (.*)$',b);schlecht=[a+': '+x for a,x in proben if x!='gut'];begonnen=re.findall(r'(?m)^PROBE BEGINNT (\w+)',b)
         if rc2 is None and not abbruch():return False,'Das Spiel oder eine Probe hängt','Nach 90 Sekunden war es noch nicht fertig'+(', zuletzt lief '+begonnen[-1] if begonnen else '')+'. Such nach einer Schleife ohne Ende oder nach einem await, das nie kommt.'
         if not m:return False,'Das Spiel beendet sich gleich wieder','Es lief nicht bis zum Ende der Probe (Rückgabewert '+str(rc2)+').\n'+sonst
-        if schlecht:return False,'%d von %d Proben schlagen fehl'%(len(schlecht),len(proben)),'\n'.join(schlecht)[:6000]+('\n\nAusgabe vom Spiel:\n'+sonst if sonst else '')
-        return True,'Das Spiel startet und lief 20 Sekunden mit Probeklicks ohne Fehler'+(', alle %d Proben gut'%len(proben) if proben else ''),sonst
+        fehlt,weg,anders=s.probenbuch([a for a,x in proben if x=='gut'],{a for a,x in proben if x!='gut'})
+        sonst='\n'.join(x for x in (anders and 'GEÄNDERTE PROBEN: '+', '.join(anders)+'. Vorher schlugen sie fehl, dann hast du die Probe selbst geändert. Prüf, ob wirklich das Spiel stimmt und nicht nur die Probe milder geworden ist.',sonst) if x)
+        if schlecht:return False,'%d von %d Proben schlagen fehl'%(len(schlecht),len(proben)),'\n'.join(schlecht)[:6000]+('\nDiese Proben waren schon einmal gut, deine letzten Änderungen haben dort etwas kaputt gemacht: '+', '.join(weg)+'. Behebe es im Spiel, nicht in der Probe.' if weg else '')+('\n\nAusgabe vom Spiel:\n'+sonst if sonst else '')
+        if fehlt:return False,'%d Proben sind verschwunden'%len(fehlt) if len(fehlt)>1 else 'Eine Probe ist verschwunden','Diese Proben gab es schon und sie waren gut, jetzt fehlen sie: '+', '.join(fehlt)+'. Schreib sie wieder in proben.gd. Nur wenn es diesen Teil im Spiel nicht mehr geben soll oder die Probe bloß anders heißt, lass es so und schick einen Block ```pruefe .'
+        return True,'Das Spiel startet und lief 20 Sekunden mit Probeklicks ohne Fehler'+(', alle %d Proben gut'%len(proben) if proben else '')+(', davon %d nachträglich geändert'%len(anders) if anders else ''),sonst
+    def fotografiere(s,abbruch=lambda:False):
+        """Das Spiel auf einem unsichtbaren Bildschirm laufen lassen und Fotos machen. Liefert [(Datei, Titel, Auffälligkeit)] und die Fehlerzeilen."""
+        g=finde_godot();art=finde_schirm()
+        if not g:raise Fehler('Godot ist noch nicht eingerichtet')
+        if not art:raise Fehler('Auf diesem PC fehlt ein unsichtbarer Bildschirm für Fotos')
+        z=s.kopie();p=z/'project.godot';t=p.read_text('utf8','replace');(z/'_fotograf.gd').write_text(FOTOGRAF);zeile='_Fotograf="*res://_fotograf.gd"\n'
+        p.write_text(re.sub(r'(?m)^\[autoload\][ \t]*$',lambda m:m[0]+'\n'+zeile,t,count=1) if re.search(r'(?m)^\[autoload\][ \t]*$',t) else t.rstrip()+'\n\n[autoload]\n'+zeile)
+        o=s.b/'fotos';n=s.b/'fotos.neu';shutil.rmtree(n,ignore_errors=True);n.mkdir(parents=True);lese=[(g,'/godot')]+([('/etc/fonts','/etc/fonts')] if os.path.isdir('/etc/fonts') else [])
+        kasten(['/godot','--headless','--path','/projekt','--import'],bind=[(z,'/projekt')],lese=lese,zeit=150,abbruch=abbruch)
+        rc,b=kasten(['sh','-c',SCHIRME[art]],bind=[(z,'/projekt'),(n,'/fotos')],lese=lese+[(x,x) for x in ('/etc/glvnd','/etc/xdg') if os.path.isdir(x)],zeit=100,abbruch=abbruch,cpu=900);b=re.sub(r'\x1b\[[0-9;]*m','',b);l=[];o.mkdir(exist_ok=True);zeit=time.strftime('%d%H%M%S')
+        for a,hell,bunt,gleich,titel in re.findall(r'(?m)^FOTO (\d+) (\d+) (\d+) (\d+) (.*)$',b):
+            f=n/(a+'.png')
+            if f.is_symlink() or not f.is_file() or not 100<f.stat().st_size<8_000_000:continue
+            q=o/(zeit+'-'+a+'.png');os.replace(f,q);l.append((q.name,titel.strip()[:60],'genau gleich wie das Foto davor' if gleich=='1' else 'fast ganz schwarz, man erkennt nichts' if int(hell)<6 else 'fast einfarbig, vermutlich ist nichts zu sehen' if int(bunt)<2 else ''))
+        shutil.rmtree(n,ignore_errors=True)
+        for x in sorted(o.iterdir())[:-60]:x.unlink()
+        if not l and not abbruch():raise Fehler('Die Fotos vom Spiel haben nicht geklappt'+(': '+kuerze(b.strip(),400) if b.strip() else ''))
+        return l,[x for x in fehlerzeilen(b) if 'res://' in x and '_fotograf' not in x]
+    def foto(s,n):
+        f=s.b/'fotos'/n
+        if not re.fullmatch(r'\d{8}-\d{1,2}\.png',n) or f.is_symlink() or not f.is_file():raise Fehler('Dieses Foto gibt es nicht mehr.')
+        return f.read_bytes()
+    def probenbuch(s,gut,schlecht):
+        """Merkt sich, welche Proben schon einmal gut waren und wie sie aussahen. Liefert (still verschwundene, früher gute und jetzt schlechte, nach einem Fehlschlag geänderte)."""
+        f=s.b/'proben.json';q=s.w/'proben.gd'
+        try:b=json.loads(f.read_text('utf8'))
+        except (OSError,ValueError):b={}
+        t=q.read_text('utf8','replace') if q.is_file() and not q.is_symlink() else '';wie={m[1]:hashlib.sha256(re.sub(r'#.*|\s+','',m[0]).encode()).hexdigest()[:16] for m in re.finditer(r'(?ms)^func (probe_\w+).*?(?=^\S|\Z)',t)}
+        war=b.get('gut',{});rot=b.get('rot',{});anders=[x for x in gut if x in rot and rot[x]!=wie.get(x)];weg=[x for x in war if x in schlecht]
+        fehlt=[x for x in war if x not in gut and x not in schlecht];neu=[x for x in fehlt if x not in b.get('vermisst',[])] if not schlecht else []
+        behalten=fehlt if neu or schlecht else []                        # beim zweiten Mal ohne sie war es Absicht
+        s.b.mkdir(parents=True,exist_ok=True);f.write_text(json.dumps(dict(gut={x:1 for x in [*gut,*weg,*behalten]},rot={x:rot.get(x) or wie.get(x,'') for x in schlecht},vermisst=behalten if neu else b.get('vermisst',[]) if schlecht else [])))
+        return (behalten if neu else []),weg,anders
     def spiele(s,ausgabe):
         """Das Spiel sichtbar starten. Es bekommt Bild, Ton und Tasten, sonst nichts: kein Internet, keine fremden Dateien."""
         g=finde_godot();bw=finde_bwrap();lz=os.environ.get('XDG_RUNTIME_DIR') or '/run/user/%d'%os.getuid();w=os.environ.get('WAYLAND_DISPLAY') or 'wayland-0'
@@ -251,6 +287,8 @@ def bloecke(t):
         elif n:l.append(('datei',n,c))
         elif art in ('lies','loesche','lösche'):l+=[('lies' if art=='lies' else 'loesche',x.strip(),'') for x in c.split('\n') if x.strip()]
         elif art=='starte' and c.strip():l.append(('starte','',c.strip()))
+        elif art in ('modelle','modell','hole') and c.strip():l.append(('hole' if art=='hole' else 'modelle','',c.strip()[:600]))
+        elif art in ('foto','fotos'):l.append(('foto','',''))
         elif art in ('pruefe','prüfe'):l.append(('pruefe','',''))
         elif art=='benenne':l+=[('benenne',m_[2].strip(),m_[1]) for m_ in re.finditer(r'(?m)^\s*(?:Block\s*)?(\d+)\s*[:=.)-]?\s*(\S.*)$',c)]
         elif art in PROG and len([x for x in c.split('\n') if x.strip()])>=12:l.append(('ohne',art,c))
@@ -293,6 +331,72 @@ def hole_godot():
         os.chmod(z/'neu',0o755);os.replace(z/'neu',z/'godot')
     except (OSError,ValueError,Fehler,zipfile.BadZipFile) as ex:LADEN['fehler']=str(ex) if isinstance(ex,Fehler) else 'Godot ließ sich nicht laden: '+str(ex)[:150]
     finally:LADEN['laeuft']=False
+GODOT_BILD='/godot --path /projekt --display-driver %s --rendering-method gl_compatibility --rendering-driver opengl3 --audio-driver Dummy --resolution 960x540 --fixed-fps 30 --disable-vsync'
+SCHIRME=dict(xvfb='export LIBGL_ALWAYS_SOFTWARE=1 DISPLAY=:7; mkdir -p /tmp/.X11-unix; Xvfb :7 -screen 0 960x540x24 -nolisten tcp >/dev/null 2>&1 & for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e /tmp/.X11-unix/X7 ] && break; sleep .1; done; exec '+GODOT_BILD%'x11',
+    kwin='export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=6 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json XDG_RUNTIME_DIR=/tmp/lz; mkdir -p -m 700 /tmp/lz; mkdir -p /tmp/.X11-unix; echo "spieler:x:$(id -u):$(id -g)::/tmp/heim:/bin/sh" > /etc/passwd; printf "#!/bin/sh\\nexec '+GODOT_BILD%'wayland'+' --fullscreen\\n" > /tmp/los.sh; chmod 755 /tmp/los.sh; exec kwin_wayland --virtual --width 960 --height 540 --no-lockscreen --no-global-shortcuts --no-kactivities -s wl-foto --exit-with-session /tmp/los.sh')   # kein Fenster auf dem echten Bildschirm, keine Grafikkarte, kein Ton
+def finde_schirm():return 'xvfb' if shutil.which('Xvfb') else 'kwin' if shutil.which('kwin_wayland') else ''
+FOTOGRAF='''extends Node
+# Fotografiert das laufende Spiel. Gehört zur Prüfung der App, nicht zum Spiel.
+var nr := 0
+var alt := PackedByteArray()
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_los()
+func _warte(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+func _foto(titel: String) -> void:
+	await RenderingServer.frame_post_draw
+	var b: Image = get_viewport().get_texture().get_image()
+	nr += 1
+	b.save_png("/fotos/%d.png" % nr)
+	b.resize(96, 54, Image.INTERPOLATE_BILINEAR)
+	b.convert(Image.FORMAT_RGB8)
+	var d := b.get_data()
+	var summe := 0
+	var farben := {}
+	for i in range(0, d.size(), 3):
+		summe += maxi(d[i], maxi(d[i + 1], d[i + 2]))
+		farben[(d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | (d[i + 2] >> 3)] = true
+	print("FOTO ", nr, " ", summe / (d.size() / 3), " ", farben.size(), " ", 1 if d == alt else 0, " ", titel)
+	alt = d
+func _knopf(k: Node) -> Button:
+	if k is Button and k.is_visible_in_tree() and not k.disabled:
+		var t: String = k.text.to_lower()
+		for w in ["start", "spiel", "neu", "los", "play", "beginn"]:
+			if w in t and not "ende" in t:
+				return k
+	for c in k.get_children():
+		var r := _knopf(c)
+		if r:
+			return r
+	return null
+func _los() -> void:
+	await _warte(45)
+	await _foto("gleich nach dem Öffnen")
+	var k := _knopf(get_tree().root)
+	if k:
+		k.pressed.emit()
+		await _warte(45)
+		await _foto("nach dem Knopf „%s“" % k.text if is_instance_valid(k) else "nach dem Start")
+	await _warte(180)
+	await _foto("6 Sekunden später")
+	if ResourceLoader.exists("res://proben.gd"):
+		for m in (load("res://proben.gd") as Script).get_script_method_list():
+			if not str(m.name).begins_with("bild_") or nr >= 9:
+				continue
+			get_tree().paused = false
+			Engine.time_scale = 1.0
+			get_tree().reload_current_scene()
+			await _warte(5)
+			var p: Node = load("res://proben.gd").new()
+			get_tree().root.add_child(p)
+			await p.call(m.name)
+			await _warte(3)
+			await _foto(str(m.name).trim_prefix("bild_").replace("_", " "))
+			p.queue_free()
+	get_tree().quit()
+'''
 def fehlerzeilen(t):
     """Fehler von Godot mit ihrer Stelle, jeder nur einmal. Bekannte harmlose Meldungen ohne Bildschirm und Ton zählen nicht."""
     z=t.split('\n');out=[];i=0

@@ -131,13 +131,27 @@ def steam(spiel,worte):
     if not a:return []
     n=json.loads(hole('https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?'+urllib.parse.urlencode(dict(appid=int(a['id']),count=8,maxlength=900))))['appnews']['newsitems'];t='\n\n'.join(time.strftime('%d.%m.%Y',time.localtime(x['date']))+': '+x['title']+'\n'+re.sub(r'\[/?[^\]]{1,40}\]|\{[A-Z_]+\}\S*',' ',klar(x['contents']))[:600] for x in n)
     return [dict(titel='Meldungen zu '+a['name']+' auf Steam',url='https://store.steampowered.com/news/app/%d'%int(a['id']),text=t[:5000],kurz='')] if n else []
+def fachseiten(text):
+    """Verlässliche Nachschlagewerke zu Technik, die Bastelprojekte oft brauchen: amtliche Godot-Klassen und die Anleitung zum Pro Micro."""
+    out=[]
+    if re.search(r'\b(godot|gdscript)\b',text,re.I):
+        for w in dict.fromkeys(re.findall(r'\b(?:[A-Z][a-z]+(?:[A-Z0-9][A-Za-z0-9]*)+|[A-Z][a-z]+[23]D|Input|Node|Control|Label|Button|Timer|Tween|Signal|Array|Dictionary|String)\b',text)):
+            if w.lower() not in ('gdscript','javascript'):out.append(('https://docs.godotengine.org/en/stable/classes/class_'+w.lower()+'.html','Godot-Handbuch: '+w))
+    if re.search(r'pro[ -]?micro|atmega32u4|32u4',text,re.I):out.append(('https://learn.sparkfun.com/tutorials/pro-micro--fio-v3-hookup-guide/all','SparkFun-Anleitung zum Pro Micro'))
+    return out[:3]
+def fach(text,worte):
+    l=fachseiten(text);return [dict(titel=n,url=u,text=auszug(klar(t),worte),kurz='') for (u,n),t in zip(l,parallel(l,lambda x:hole(x[0]))) if t]
+technik=lambda t:bool(re.search(r'\b(arduino|pro[ -]?micro|atmega\w*|godot|gdscript|python|linux|esp32|javascript)\b',t,re.I))
 def stack(englisch,worte):
     """Fragen und Antworten von Technikern, auf Englisch. Ohne Konto sind 300 Abfragen am Tag frei."""
     w=englisch.strip()
     if not w:return []
     ort='arduino' if re.search('arduino|pro micro|atmega',w,re.I) else 'gamedev' if re.search('godot|unreal|unity|blender',w,re.I) else 'stackoverflow' if re.search('python|java|error|code|linux|script|c\\+\\+',w,re.I) else ''
     if not ort:return []
-    x=json.loads(hole('https://api.stackexchange.com/2.3/search/advanced?'+urllib.parse.urlencode(dict(order='desc',sort='relevance',answers=1,site=ort,q=w,pagesize=3,filter='withbody'))))
+    z=w.split();x={}
+    for q in dict.fromkeys((w,' '.join(y for y in z if y.lower() not in ('input','how','to','the','a','in','of','for','with','using','number','example'))[:80],' '.join(z[:3]))):   # jedes Wort muss vorkommen, also notfalls mit weniger fragen
+        if q:x=json.loads(hole('https://api.stackexchange.com/2.3/search/advanced?'+urllib.parse.urlencode(dict(order='desc',sort='relevance',answers=1,site=ort,q=q,pagesize=3,filter='withbody'))))
+        if x.get('items'):break
     return [dict(titel=html.unescape(r['title'])[:120],url=r['link'],kurz=klar(r.get('body') or '')[:500]) for r in x.get('items') or []]
 LAGE={0:'klar',1:'meist klar',2:'teils bewölkt',3:'bedeckt',45:'Nebel',48:'Nebel mit Reif',51:'leichter Niesel',53:'Niesel',55:'starker Niesel',61:'leichter Regen',63:'Regen',65:'starker Regen',66:'gefrierender Regen',67:'starker gefrierender Regen',71:'leichter Schnee',73:'Schnee',75:'starker Schnee',77:'Schneegriesel',80:'leichte Schauer',81:'Schauer',82:'starke Schauer',85:'Schneeschauer',86:'starke Schneeschauer',95:'Gewitter',96:'Gewitter mit Hagel',99:'schweres Gewitter'}
 def wetterlage(ort):
@@ -166,7 +180,7 @@ def parallel(l,f):
     for t in ts:t.start()
     for t in ts:t.join(40)
     return out
-def suche(worte,seiten=(),schluessel='',neu=False,nah=(),stichworte='',englisch='',spiel='',wetter=''):
+def suche(worte,seiten=(),schluessel='',neu=False,nah=(),stichworte='',englisch='',spiel='',wetter='',frage=''):
     """Liefert ([{titel,url,text}], Hinweis)."""
     out=[];hinweis='';gelesen=parallel(list(seiten),lesen)
     for u,t in zip(seiten,gelesen):
@@ -178,7 +192,7 @@ def suche(worte,seiten=(),schluessel='',neu=False,nah=(),stichworte='',englisch=
         try:l=wetterlage(wetter)
         except (OSError,ValueError,KeyError,TypeError,IndexError):l=[]
         if l:return l,hinweis
-    wege=[lambda:steam(spiel,mehr)]*bool(spiel)+[lambda:stoebern(nah,mehr)]*bool(nah)+[lambda:tavily(worte,schluessel,neu)]*bool(schluessel)+[lambda:streng(nachrichten(worte),worte)]*bool(neu)+[lambda:streng(web(worte),worte),lambda:stack(englisch,worte)]+[lambda:[x for x in wikipedia(worte) if passt(x,worte)]]*(not neu)
+    alles=frage+' '+mehr;wege=[lambda:fach(alles,mehr)]*bool(fachseiten(alles))+[lambda:[dict(titel='tagesschau.de',url='https://www.tagesschau.de/',text=lesen('https://www.tagesschau.de/')[:5000],kurz='')]]*bool(neu and not spiel and re.search(r'nachricht|schlagzeile|passiert|weltgeschehen|was ist (heute )?los',alles,re.I))+[lambda:steam(spiel,mehr)]*bool(spiel)+[lambda:stoebern(nah,mehr)]*bool(nah)+[lambda:tavily(worte,schluessel,neu)]*bool(schluessel)+[lambda:streng(nachrichten(worte),worte)]*bool(neu)+[lambda:streng(web(worte),worte),lambda:stack(englisch,worte)]+[lambda:[x for x in wikipedia(worte) if passt(x,worte)]]*(not neu and not technik(alles))
     for g in parallel(wege,lambda f:f()):
         for x in g or []:
             if x['url'].startswith('https://') and all(x['url']!=y['url'] for y in l):l.append(x)

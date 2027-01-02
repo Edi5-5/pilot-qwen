@@ -1,8 +1,13 @@
 /* Pilot Qwen | Bereich Code: Projekte, Dateien, Schritte von Qwen */
 'use strict'
-const TATEN={datei:'✎',aendern:'✎',lies:'👁',loesche:'🗑',starte:'▶',pruefe:'⚙'}
+const TATEN={hole:'◳',bild:'◉',datei:'✎',aendern:'✎',lies:'👁',loesche:'🗑',starte:'▶',pruefe:'⚙'}
+const FOTOS=new Map()
+function spielfoto(f){
+ const b=el('img',{alt:'Foto vom Spiel: '+f.titel,loading:'lazy'}),k=el('button',{class:'foto',title:f.titel,onclick:()=>b.src&&fenster(f.titel,el('img',{class:'grossfoto',src:b.src,alt:'Foto vom Spiel: '+f.titel}),[el('button',{class:'haupt',onclick:()=>$('fenster').close()},'Schließen')])},b,el('span',{},f.titel)),id=(C?.code||WAHL)?.id
+ if(!FOTOS.has(f.name))FOTOS.set(f.name,hol('/api/codeprojekt?id='+id+'&foto='+f.name).then(x=>'data:'+x.mime+';base64,'+x.bild));if(FOTOS.size>60)FOTOS.delete(FOTOS.keys().next().value)
+ FOTOS.get(f.name)?.then(s=>b.src=s,()=>{FOTOS.delete(f.name);b.remove()});return k}
 function werkteil(m,laeuft){
- return el('ol',{class:'werk'},m.werk.map((s,i)=>el('li',{},s.text&&el('div',{class:'text'},zeichne(s.text)),s.taten.map(t=>{const k=[el('i',{'aria-hidden':'true'},t.gut?TATEN[t.art]||'•':'!'),el('span',{},(t.art==='starte'?'Gestartet: ':t.art==='lies'?'Gelesen: ':'')+t.was)];return t.mehr?el('details',{class:'tat'+(t.gut?'':' schlecht'),open:!t.gut&&t.art==='pruefe'&&laeuft&&i===m.werk.length-1},el('summary',{},k),el('pre',{tabindex:0},t.mehr)):el('div',{class:'tat'+(t.gut?'':' schlecht')},k)}))))}
+ return el('ol',{class:'werk'},m.werk.map((s,i)=>el('li',{},s.text&&el('div',{class:'text'},zeichne(s.text)),s.taten.map(t=>{const k=[el('i',{'aria-hidden':'true'},t.gut?TATEN[t.art]||'•':'!'),el('span',{},(t.art==='starte'?'Gestartet: ':t.art==='lies'?'Gelesen: ':'')+t.was)];if(t.bilder?.length)return el('div',{class:'tat'},k,el('div',{class:'fotos'},t.bilder.map(spielfoto)));return t.mehr?el('details',{class:'tat'+(t.gut?'':' schlecht'),open:!t.gut&&t.art==='pruefe'&&laeuft&&i===m.werk.length-1},el('summary',{},k),el('pre',{tabindex:0},t.mehr)):el('div',{class:'tat'+(t.gut?'':' schlecht')},k)}))))}
 function werkband(){const c=C?.code||WAHL;$('werkband').hidden=!c||!!HEFT;if(c){$('werkband').querySelector('b').textContent=c.name;$('wbrett').textContent=(BRETTER[c.brett]||'Board').split(' / ')[0];$('wspiel').hidden=c.brett!=='godot'||AMHANDY;for(const i of['wdateien','wpruefen','wspiel'])$(i).disabled=!c.id}}
 let WAHL=null,BRETTER={}
 const brettwahl=w=>{const s=el('select',{'aria-label':'Art'},Object.entries(BRETTER).map(([k,v])=>el('option',{value:k},v)));s.value=w||'arduino:avr:micro';return s}

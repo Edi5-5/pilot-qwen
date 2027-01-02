@@ -17,6 +17,7 @@ def hole(url,body=None,spruenge=4,grenze=0,kopf=None):
     if 'bing.com/search' in url and ('Websuche' in url or 'Arduino' in url):return '<?xml version="1.0"?><rss><item><title>Der Duden erklärt das Wort</title><link>https://falsch.example.com/a</link><description>nichts</description></item><item><title>Arduino Neuheiten, voll Websuche Treffer</title><link>https://web.example.com/a</link><description>Die Pinbelegung steht hier. '+'Mehr Text. '*9+'</description></item></rss>'
     if 'wikipedia' in url and 'voll' in url and 'api.php' in url:return '{"query":{"search":[{"title":"voll Artikel"}]}}'
     if 'wiki/voll' in url:return '<p>'+'Wikipedia über voll und ganz. '*9+'</p>'
+    if 'learn.sparkfun.com' in url:return '<p>The Pro Micro has nine analog inputs, A0 to A3 and A6 to A10, erfundener Testtext.</p>'
     if 'wikipedia' in url:return '{"query":{"search":[]}}'
     if url=='https://spiel.example.com/news':return '<title>Spiel News</title><a href="/login?x=rabatt">Rabatt</a><a href="https://boese.com/rabatt">Rabatt</a><a href="/news/winter-sale"><div>Winter Sale</div></a>'+'<p>Viele Meldungen vom Spiel stehen hier untereinander.</p>'*5
     if url=='https://spiel.example.com/news/winter-sale':return '<title>Winter Sale</title>'+'<p>Im Winter Sale gibt es 50 Prozent Rabatt auf alle Flugzeuge bis zum 11. Januar.</p><p>Premium Konten sind 35 Prozent billiger im Sale.</p>'
